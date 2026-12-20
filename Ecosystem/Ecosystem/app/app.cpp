@@ -1,7 +1,10 @@
+// app/app.cpp
 #include "app.h"
 #include "../simulation/components.h"
 #include "../simulation/config.h"
 #include "../simulation/templates.h"
+
+#include <algorithm>
 
 namespace app
 {
@@ -10,7 +13,7 @@ namespace app
 		: m_window(sf::VideoMode({ 1000, 800 }), "Ecosystem Simulator")
 		, m_renderer(m_window, m_world)
 	{
-		m_world.initialize();
+		resetWorld();
 		m_window.setFramerateLimit(60);
 	}
 
@@ -20,8 +23,16 @@ namespace app
 		{
 			handleInput();
 			update();
-			m_renderer.render(m_world.registry(), m_time_accumulator);
+			m_renderer.render(m_world.registry(), m_sim_time);
 		}
+	}
+
+	void App::resetWorld()
+	{
+		m_world.initialize();
+		m_time_accumulator = 0.0f;
+		m_sim_time = 0.0f;
+		m_clock.restart();
 	}
 
 	void App::handleInput()
@@ -40,17 +51,18 @@ namespace app
 				}
 				else if (keyEvent->code == sf::Keyboard::Key::R)
 				{
-					m_world.initialize();
+					resetWorld();
 				}
 				else if (keyEvent->code == sf::Keyboard::Key::N && m_is_paused)
 				{
 					m_world.step();
+					m_sim_time += sim::config::TimeStep;
 				}
-				else if (keyEvent->code == sf::Keyboard::Key::Equal) // Клавиша "=" / "+"
+				else if (keyEvent->code == sf::Keyboard::Key::Equal)
 				{
 					m_simulation_speed = std::min(m_simulation_speed + 0.5f, 5.0f);
 				}
-				else if (keyEvent->code == sf::Keyboard::Key::Hyphen) // Клавиша "-" / "_"
+				else if (keyEvent->code == sf::Keyboard::Key::Hyphen)
 				{
 					m_simulation_speed = std::max(m_simulation_speed - 0.5f, 0.5f);
 				}
@@ -71,17 +83,22 @@ namespace app
 			{
 				if (mouseEvent->button == sf::Mouse::Button::Left)
 				{
-					const auto screen_pos = sf::Vector2f(
+					const auto world_pos = m_renderer.screenToWorld(
 						static_cast<float>(mouseEvent->position.x),
 						static_cast<float>(mouseEvent->position.y));
-					const auto world_pos = m_renderer.screenToWorld(screen_pos.x, screen_pos.y);
 
 					if (m_selected_template == 1)
+					{
 						sim::templates::createPlant(m_world.registry(), world_pos.x, world_pos.y);
+					}
 					else if (m_selected_template == 2)
+					{
 						sim::templates::createHerbivore(m_world.registry(), world_pos.x, world_pos.y);
+					}
 					else if (m_selected_template == 3)
+					{
 						sim::templates::createPredator(m_world.registry(), world_pos.x, world_pos.y);
+					}
 
 					m_world.rebuildSpatialGrid();
 				}
@@ -111,6 +128,7 @@ namespace app
 		{
 			m_world.step();
 			m_time_accumulator -= dt;
+			m_sim_time += dt;
 		}
 	}
 
