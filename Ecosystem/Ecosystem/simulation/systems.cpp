@@ -74,6 +74,7 @@ namespace sim::systems
 					}
 				}
 
+				// Если есть угроза — ПЕРЕОПРЕДЕЛЯЕМ скорость (убегаем)
 				if (threat_count > 0)
 				{
 					threat_x /= threat_count;
@@ -87,6 +88,7 @@ namespace sim::systems
 						vel.vy = (dir_y / len) * move.max_speed;
 					}
 				}
+				// Если угрозы нет — НЕ трогаем скорость (organism продолжает двигаться в выбранном направлении)
 			});
 	}
 
@@ -94,9 +96,6 @@ namespace sim::systems
 	{
 		registry.Each<Position, Velocity, Energy, Diet, Movement>(
 			[&registry, &grid, dt](ecs::Entity entity, Position& pos, Velocity& vel, Energy& energy, const Diet& diet, const Movement& move) {
-				if (vel.vx != 0.0f || vel.vy != 0.0f)
-					return;
-
 				auto candidates = grid.query_candidates(pos.x, pos.y, diet.detection_radius);
 				ecs::Entity nearest_food = ecs::Entity::Null();
 				float min_dist_sq = diet.detection_radius * diet.detection_radius;
@@ -129,9 +128,11 @@ namespace sim::systems
 
 						if (dist_sq <= diet.feeding_radius * diet.feeding_radius)
 						{
+							// Едим! Передаём энергию
 							float transfer = std::min({ diet.consumption_rate * dt, cand_energy->current, energy.max - energy.current });
 							energy.current += transfer;
 							registry.GetComponent<Energy>(cand).current -= transfer;
+							// НЕ меняем скорость — organism стоит и ест
 							return;
 						}
 						else if (dist_sq < min_dist_sq)
@@ -142,6 +143,7 @@ namespace sim::systems
 					}
 				}
 
+				// Если нашли еду далеко — ПЕРЕОПРЕДЕЛЯЕМ скорость (идём к еде)
 				if (nearest_food)
 				{
 					const auto* food_pos = registry.FindComponent<Position>(nearest_food);
@@ -157,31 +159,25 @@ namespace sim::systems
 						}
 					}
 				}
+				// Если еды нет — НЕ трогаем скорость (organism продолжает двигаться в выбранном направлении)
 			});
 	}
 
 	void updateRandomMovement(ecs::Registry& registry, float dt)
 	{
 		registry.Each<Velocity, Movement>([dt](ecs::Entity, Velocity& vel, Movement& move) {
-			// Если organism стоит (скорость = 0), сразу задаём направление
-			if (vel.vx == 0.0f && vel.vy == 0.0f)
+			// Если organism стоит (скорость = 0) ИЛИ таймер истёк — выбираем новое направление
+			if ((vel.vx == 0.0f && vel.vy == 0.0f) || move.wander_timer <= 0.0f)
 			{
 				float angle = std::uniform_real_distribution<float>(0.0f, 2.0f * 3.14159f)(config::g_rng);
 				vel.vx = std::cos(angle) * move.max_speed;
 				vel.vy = std::sin(angle) * move.max_speed;
-				move.wander_timer = 6.0f;
-				return;
+				move.wander_timer = config::WanderDuration; // 6 секунд
 			}
-
-			// Если organism движется, уменьшаем таймер
-			move.wander_timer -= dt;
-			if (move.wander_timer <= 0.0f)
+			else
 			{
-				// Таймер истёк — меняем направление
-				float angle = std::uniform_real_distribution<float>(0.0f, 2.0f * 3.14159f)(config::g_rng);
-				vel.vx = std::cos(angle) * move.max_speed;
-				vel.vy = std::sin(angle) * move.max_speed;
-				move.wander_timer = 6.0f;
+				// Organism движется — просто уменьшаем таймер
+				move.wander_timer -= dt;
 			}
 			});
 	}
@@ -203,11 +199,12 @@ namespace sim::systems
 			next_x = std::clamp(next_x, 0.0f, config::WorldWidth);
 			next_y = std::clamp(next_y, 0.0f, config::WorldHeight);
 
-			// Если упёрся в стену — разворачиваемся
+			// Если упёрся в стену — выбираем новое случайное направление
 			if (next_x != intended_x || next_y != intended_y)
 			{
-				vel.vx = -vel.vx;
-				vel.vy = -vel.vy;
+				float angle = std::uniform_real_distribution<float>(0.0f, 2.0f * 3.14159f)(config::g_rng);
+				vel.vx = std::cos(angle) * move.max_speed;
+				vel.vy = std::sin(angle) * move.max_speed;
 			}
 
 			// Расход энергии на движение

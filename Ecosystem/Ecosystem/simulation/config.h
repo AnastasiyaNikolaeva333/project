@@ -25,4 +25,6 @@ namespace sim::config
 
 	inline constexpr int MaxEntities = 3000; // Жёсткий лимит
 	inline constexpr int MaxPlants = 1500; // Лимит растений
+
+	inline constexpr float WanderDuration = 6.0f; // Время движения в одном направлении (секунды)
 } // namespace sim::config
