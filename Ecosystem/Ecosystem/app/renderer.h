@@ -3,34 +3,28 @@
 #include "../simulation/components.h"
 #include "../simulation/config.h"
 #include "../simulation/world.h"
-
+#include "../ecs/ecs.h"
 #include <SFML/Graphics.hpp>
 
 namespace app
 {
 
-// Renderer отвечает за преобразование мировых координат (метры) в экранные (пиксели)
-// и отрисовку всех организмов.
-class Renderer
-{
-public:
-	Renderer(sf::RenderWindow& window, const sim::World& world);
+	class Renderer
+	{
+	public:
+		Renderer(sf::RenderWindow& window, const sim::World& world);
 
-	// Отрисовывает всех организмов и полоски энергии.
-	void render();
+		void render(const ecs::Registry& registry, float sim_time);
 
-	// Преобразует мировые координаты (метры) в экранные (пиксели).
-	sf::Vector2f worldToScreen(float world_x, float world_y) const;
+		sf::Vector2f worldToScreen(float world_x, float world_y) const;
+		sf::Vector2f screenToWorld(float screen_x, float screen_y) const;
 
-	// Преобразует экранные координаты (пиксели) в мировые (метры).
-	sf::Vector2f screenToWorld(float screen_x, float screen_y) const;
-
-private:
-	sf::RenderWindow& m_window;
-	const sim::World& m_world;
-
-	float m_scale_x;
-	float m_scale_y;
-};
+	private:
+		sf::RenderWindow& m_window;
+		const sim::World& m_world;
+		float m_scale_x;
+		float m_scale_y;
+		sf::Font m_font; // Храним шрифт здесь, чтобы он не удалялся
+	};
 
 } // namespace app
