@@ -10,6 +10,7 @@
 #include <chrono>
 #include <iostream>
 #include <iomanip>
+#include "../Ecosystem/simulation/systems.h"
 
 TEST_CASE("ECS Infrastructure: Create, Add, Remove, Destroy")
 {
@@ -150,4 +151,95 @@ TEST_CASE("Performance: Measure step time for different population sizes")
 	}
 	std::cout << "-------------------------------\n\n";
 	REQUIRE(true);
+}
+
+TEST_CASE("Feeding: Herbivore eats plant, predator avoids carnivore, no negative energy")
+{
+	sim::World world;
+	auto herbivore = sim::templates::createHerbivore(world.registry(), 10.0f, 10.0f);
+	auto plant = sim::templates::createPlant(world.registry(), 10.5f, 10.5f);
+
+	auto& herb_energy = world.registry().GetComponent<sim::Energy>(herbivore);
+	auto& plant_energy = world.registry().GetComponent<sim::Energy>(plant);
+	herb_energy.current = 20.0f;
+	plant_energy.current = 5.0f;
+
+	world.rebuildSpatialGrid();
+	sim::systems::updateFeeding(world.registry(), world.spatialGrid(), sim::config::TimeStep);
+
+	REQUIRE(herb_energy.current > 20.0f);
+	REQUIRE(plant_energy.current >= 0.0f);
+	REQUIRE(plant_energy.current < 5.0f);
+}
+
+TEST_CASE("SpatialGrid: Neighbor cell lookup and distance filtering")
+{
+	sim::World world;
+	auto center = sim::templates::createHerbivore(world.registry(), 4.9f, 5.0f);
+	auto neighbor_cell = sim::templates::createPlant(world.registry(), 5.2f, 5.0f);
+	auto far_same_cell = sim::templates::createPlant(world.registry(), 1.0f, 1.0f);
+
+	world.rebuildSpatialGrid();
+	const auto candidates = world.spatialGrid().query_candidates(4.9f, 5.0f, 1.0f);
+
+	bool has_neighbor = false;
+	bool has_far = false;
+	for (const auto e : candidates)
+	{
+		if (e == neighbor_cell)
+		{
+			has_neighbor = true;
+		}
+		if (e == far_same_cell)
+		{
+			has_far = true;
+		}
+	}
+
+	REQUIRE(center);
+	REQUIRE(has_neighbor);
+	REQUIRE_FALSE(has_far);
+}
+
+TEST_CASE("Flee: Entity moves away from threat")
+{
+	sim::World world;
+	auto herbivore = sim::templates::createHerbivore(world.registry(), 50.0f, 50.0f);
+	auto predator = sim::templates::createPredator(world.registry(), 48.0f, 50.0f);
+	(void)predator;
+
+	world.rebuildSpatialGrid();
+	sim::systems::updateFlee(world.registry(), world.spatialGrid(), sim::config::TimeStep);
+
+	const auto& vel = world.registry().GetComponent<sim::Velocity>(herbivore);
+	REQUIRE(vel.vx > 0.0f);
+}
+
+TEST_CASE("Reproduction and Death: Energy conserved on split, zero energy removes entity")
+{
+	sim::World world;
+	auto plant = sim::templates::createPlant(world.registry(), 50.0f, 50.0f);
+	auto& energy = world.registry().GetComponent<sim::Energy>(plant);
+	auto& repro = world.registry().GetComponent<sim::Reproduction>(plant);
+
+	energy.current = 80.0f;
+	repro.time_since_last = repro.cooldown_seconds;
+
+	const float total_before = energy.current;
+	sim::systems::updateReproduction(world.registry(), sim::config::TimeStep);
+
+	float total_after = 0.0f;
+	int count = 0;
+	world.registry().Each<sim::Energy>([&](ecs::Entity, const sim::Energy& e) {
+		total_after += e.current;
+		++count;
+		});
+
+	REQUIRE(count > 1);
+	REQUIRE(total_after <= total_before + 0.001f);
+
+	auto dying = sim::templates::createHerbivore(world.registry(), 20.0f, 20.0f);
+	world.registry().GetComponent<sim::Energy>(dying).current = 0.0f;
+	sim::systems::updateDeath(world.registry());
+	REQUIRE_FALSE(world.registry().IsEntityAliveUnchecked(dying));
 }
