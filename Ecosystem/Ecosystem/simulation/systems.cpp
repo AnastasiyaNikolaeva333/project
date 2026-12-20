@@ -234,7 +234,7 @@ namespace sim::systems
 			});
 
 		registry.Each<Position, Energy, Reproduction>(
-			[dt, &events, &plant_count](ecs::Entity entity, const Position& pos, Energy& energy, Reproduction& repro) {
+			[dt, &events, &plant_count](ecs::Entity entity, const Position&, Energy& energy, Reproduction& repro) {
 				repro.time_since_last += dt;
 				if (energy.current >= energy.max * repro.energy_threshold_ratio && repro.time_since_last >= repro.cooldown_seconds)
 				{
