@@ -1,8 +1,8 @@
 ﻿#include "systems.h"
 
-#include "components.h"
-#include "config.h"
-#include "templates.h"
+#include "Components.h"
+#include "Config.h"
+#include "Templates.h"
 
 #include <algorithm>
 #include <cmath>

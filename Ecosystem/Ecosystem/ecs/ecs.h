@@ -1,5 +1,5 @@
 #pragma once
 
-#include "entity.h"
-#include "entity_manager.h"
-#include "registry.h"
+#include "Entity.h"
+#include "EntityManager.h"
+#include "Registry.h"

@@ -1,16 +1,16 @@
 #define CATCH_CONFIG_MAIN
 #include "catch.hpp"
 
-#include "../Ecosystem/ecs/ecs.h"
-#include "../Ecosystem/simulation/components.h"
-#include "../Ecosystem/simulation/config.h"
-#include "../Ecosystem/simulation/templates.h"
-#include "../Ecosystem/simulation/world.h"
+#include "../Ecosystem/ecs/Ecs.h"
+#include "../Ecosystem/simulation/Components.h"
+#include "../Ecosystem/simulation/Config.h"
+#include "../Ecosystem/simulation/Templates.h"
+#include "../Ecosystem/simulation/World.h"
+#include "../Ecosystem/simulation/Systems.h"
 
 #include <chrono>
 #include <iostream>
 #include <iomanip>
-#include "../Ecosystem/simulation/systems.h"
 
 TEST_CASE("ECS Infrastructure: Create, Add, Remove, Destroy")
 {

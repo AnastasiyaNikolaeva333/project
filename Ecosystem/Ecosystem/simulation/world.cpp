@@ -1,9 +1,9 @@
-#include "world.h"
+#include "World.h"
 
-#include "components.h"
-#include "config.h"
-#include "systems.h"
-#include "templates.h"
+#include "Components.h"
+#include "Config.h"
+#include "Systems.h"
+#include "Templates.h"
 
 #include <random>
 #include <vector>

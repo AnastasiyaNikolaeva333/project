@@ -1,8 +1,8 @@
 #pragma once
 
-#include "components.h"
-#include "config.h"
-#include "../ecs/ecs.h"
+#include "Components.h"
+#include "Config.h"
+#include "../ecs/Ecs.h"
 
 namespace sim::templates
 {

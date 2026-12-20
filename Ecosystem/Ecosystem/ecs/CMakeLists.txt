@@ -5,14 +5,13 @@ add_library(My::ecs ALIAS ecs)
 
 target_sources(ecs INTERFACE
   FILE_SET HEADERS BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES
-    "ecs.h"
-    "entity.h"
-    "entity_manager.h"
-    "registry.h"
-    "detail/component_storage.h"
+    "Ecs.h"
+    "Entity.h"
+    "Entity_manager.h"
+    "Registry.h"
+    "detail/ComponentStorage.h"
 )
 
-# INTERFACE — потребитель наследует требование C++23.
 target_compile_features(ecs INTERFACE cxx_std_23)
 target_include_directories(ecs INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(ecs INTERFACE Boost::headers)

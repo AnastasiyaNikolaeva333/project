@@ -1,7 +1,7 @@
 add_library(simulation
-    spatial_grid.cpp
-    systems.cpp
-    world.cpp
+    SpatialGrid.cpp
+    Systems.cpp
+    World.cpp
 )
 
 target_link_libraries(simulation PUBLIC ecs)

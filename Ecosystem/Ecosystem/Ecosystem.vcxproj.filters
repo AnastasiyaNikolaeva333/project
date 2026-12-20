@@ -18,19 +18,19 @@
     <ClCompile Include="app\main.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="simulation\spatial_grid.cpp">
+    <ClCompile Include="simulation\SpatialGrid.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="simulation\systems.cpp">
+    <ClCompile Include="simulation\Systems.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="simulation\world.cpp">
+    <ClCompile Include="simulation\World.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="app\renderer.cpp">
+    <ClCompile Include="app\Renderer.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
-    <ClCompile Include="app\app.cpp">
+    <ClCompile Include="app\App.cpp">
       <Filter>Исходные файлы</Filter>
     </ClCompile>
   </ItemGroup>
@@ -41,43 +41,43 @@
     <Text Include="simulation\CMakeLists.txt" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="ecs\ecs.h">
+    <ClInclude Include="ecs\Ecs.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="ecs\entity.h">
+    <ClInclude Include="ecs\Entity.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="ecs\entity_manager.h">
+    <ClInclude Include="ecs\EntityManager.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="ecs\registry.h">
+    <ClInclude Include="ecs\Registry.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="ecs\detail\component_storage.h">
+    <ClInclude Include="ecs\detail\ComponentStorage.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
     <ClInclude Include="simulation\config.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="simulation\components.h">
+    <ClInclude Include="simulation\Components.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="simulation\templates.h">
+    <ClInclude Include="simulation\Templates.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="simulation\spatial_grid.h">
+    <ClInclude Include="simulation\SpatialGrid.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="simulation\systems.h">
+    <ClInclude Include="simulation\Systems.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="simulation\world.h">
+    <ClInclude Include="simulation\World.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="app\renderer.h">
+    <ClInclude Include="app\Renderer.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
-    <ClInclude Include="app\app.h">
+    <ClInclude Include="app\App.h">
       <Filter>Файлы заголовков</Filter>
     </ClInclude>
   </ItemGroup>

@@ -1,7 +1,7 @@
 #pragma once
 
-#include "../ecs/ecs.h"
-#include "spatial_grid.h"
+#include "../ecs/Ecs.h"
+#include "SpatialGrid.h"
 
 namespace sim::systems
 {

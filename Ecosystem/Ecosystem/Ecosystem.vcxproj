@@ -131,12 +131,12 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="app\app.cpp" />
-    <ClCompile Include="app\renderer.cpp" />
-    <ClCompile Include="simulation\world.cpp" />
+    <ClCompile Include="app\App.cpp" />
+    <ClCompile Include="app\Renderer.cpp" />
+    <ClCompile Include="simulation\World.cpp" />
     <ClCompile Include="app\main.cpp" />
-    <ClCompile Include="simulation\spatial_grid.cpp" />
-    <ClCompile Include="simulation\systems.cpp" />
+    <ClCompile Include="simulation\SpatialGrid.cpp" />
+    <ClCompile Include="simulation\Systems.cpp" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="CMakeLists.txt" />
@@ -145,19 +145,19 @@
     <Text Include="simulation\CMakeLists.txt" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="app\app.h" />
-    <ClInclude Include="app\renderer.h" />
-    <ClInclude Include="simulation\world.h" />
-    <ClInclude Include="ecs\detail\component_storage.h" />
-    <ClInclude Include="ecs\ecs.h" />
-    <ClInclude Include="ecs\entity.h" />
-    <ClInclude Include="ecs\entity_manager.h" />
-    <ClInclude Include="ecs\registry.h" />
-    <ClInclude Include="simulation\components.h" />
+    <ClInclude Include="app\App.h" />
+    <ClInclude Include="app\Renderer.h" />
+    <ClInclude Include="simulation\World.h" />
+    <ClInclude Include="ecs\detail\ComponentStorage.h" />
+    <ClInclude Include="ecs\Ecs.h" />
+    <ClInclude Include="ecs\Entity.h" />
+    <ClInclude Include="ecs\EntityManager.h" />
+    <ClInclude Include="ecs\Registry.h" />
+    <ClInclude Include="simulation\Components.h" />
     <ClInclude Include="simulation\config.h" />
-    <ClInclude Include="simulation\spatial_grid.h" />
-    <ClInclude Include="simulation\systems.h" />
-    <ClInclude Include="simulation\templates.h" />
+    <ClInclude Include="simulation\SpatialGrid.h" />
+    <ClInclude Include="simulation\Systems.h" />
+    <ClInclude Include="simulation\Templates.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
