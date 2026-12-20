@@ -16,7 +16,7 @@ namespace sim::config
 	inline constexpr float GridCellSize = 5.0f;
 
 	// --- Параметры мутаций ---
-	inline constexpr float MutationProbability = 0.05f;
+	inline float MutationProbability = 0.05f;
 
 	// --- Начальные популяции ---
 	inline constexpr int InitialPlants = 150; // было 200

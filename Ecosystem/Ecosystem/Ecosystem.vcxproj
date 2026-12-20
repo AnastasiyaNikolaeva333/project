@@ -134,7 +134,7 @@
     <ClCompile Include="app\app.cpp" />
     <ClCompile Include="app\renderer.cpp" />
     <ClCompile Include="simulation\world.cpp" />
-    <ClCompile Include="main.cpp" />
+    <ClCompile Include="app\main.cpp" />
     <ClCompile Include="simulation\spatial_grid.cpp" />
     <ClCompile Include="simulation\systems.cpp" />
   </ItemGroup>
