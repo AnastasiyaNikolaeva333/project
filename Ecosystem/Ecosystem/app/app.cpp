@@ -10,7 +10,8 @@ namespace app
 {
 
 	App::App()
-		: m_window(sf::VideoMode({ 1000, 800 }), "Ecosystem Simulator")
+		: m_window(sf::VideoMode({ 1000, 800 }), "Ecosystem Simulator",
+			sf::Style::Titlebar | sf::Style::Close)
 		, m_renderer(m_window, m_world)
 	{
 		resetWorld();

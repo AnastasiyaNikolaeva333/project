@@ -191,27 +191,35 @@ namespace sim::systems
 			float next_x = pos.x + vel.vx * dt;
 			float next_y = pos.y + vel.vy * dt;
 
-			// Запоминаем, что было до clamp
-			float intended_x = next_x;
-			float intended_y = next_y;
+			bool hit_wall = false;
 
-			// Границы мира
-			next_x = std::clamp(next_x, 0.0f, config::WorldWidth);
-			next_y = std::clamp(next_y, 0.0f, config::WorldHeight);
+			// Границы мира из config.h
+			if (next_x < 0.0f) {
+				next_x = 0.0f;
+				hit_wall = true;
+			}
+			else if (next_x > sim::config::WorldWidth) {
+				next_x = sim::config::WorldWidth;
+				hit_wall = true;
+			}
 
-			// Если упёрся в стену — выбираем новое случайное направление
-			if (next_x != intended_x || next_y != intended_y)
-			{
-				float angle = std::uniform_real_distribution<float>(0.0f, 2.0f * 3.14159f)(config::g_rng);
+			if (next_y < 0.0f) {
+				next_y = 0.0f;
+				hit_wall = true;
+			}
+			else if (next_y > sim::config::WorldHeight) {
+				next_y = sim::config::WorldHeight;
+				hit_wall = true;
+			}
+
+			if (hit_wall) {
+				float angle = std::uniform_real_distribution<float>(0.0f, 6.28318f)(sim::config::g_rng);
 				vel.vx = std::cos(angle) * move.max_speed;
 				vel.vy = std::sin(angle) * move.max_speed;
 			}
 
-			// Расход энергии на движение
 			float dist = std::sqrt((next_x - pos.x) * (next_x - pos.x) + (next_y - pos.y) * (next_y - pos.y));
-			energy.current -= move.energy_cost_per_meter * dist;
-			if (energy.current < 0.0f)
-				energy.current = 0.0f;
+			energy.current = std::max(0.0f, energy.current - move.energy_cost_per_meter * dist);
 
 			pos.x = next_x;
 			pos.y = next_y;

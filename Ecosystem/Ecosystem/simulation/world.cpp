@@ -50,22 +50,23 @@ namespace sim
 	{
 		clear();
 
-		std::uniform_real_distribution<float> dist_x(0.0f, config::WorldWidth);
-		std::uniform_real_distribution<float> dist_y(0.0f, config::WorldHeight);
+		// Делаем отступ 1.0 метр от краев, чтобы никто не застрял при появлении
+		std::uniform_real_distribution<float> dist_x(1.0f, sim::config::WorldWidth - 1.0f);
+		std::uniform_real_distribution<float> dist_y(1.0f, sim::config::WorldHeight - 1.0f);
 
-		for (int i = 0; i < config::InitialPlants; ++i)
+		for (int i = 0; i < sim::config::InitialPlants; ++i)
 		{
-			templates::createPlant(m_registry, dist_x(config::g_rng), dist_y(config::g_rng));
+			sim::templates::createPlant(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
 		}
 
-		for (int i = 0; i < config::InitialHerbivores; ++i)
+		for (int i = 0; i < sim::config::InitialHerbivores; ++i)
 		{
-			templates::createHerbivore(m_registry, dist_x(config::g_rng), dist_y(config::g_rng));
+			sim::templates::createHerbivore(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
 		}
 
-		for (int i = 0; i < config::InitialPredators; ++i)
+		for (int i = 0; i < sim::config::InitialPredators; ++i)
 		{
-			templates::createPredator(m_registry, dist_x(config::g_rng), dist_y(config::g_rng));
+			sim::templates::createPredator(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
 		}
 
 		rebuildSpatialGrid();
