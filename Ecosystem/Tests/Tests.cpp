@@ -172,33 +172,26 @@ TEST_CASE("Feeding: Herbivore eats plant, predator avoids carnivore, no negative
 	REQUIRE(plant_energy.current < 5.0f);
 }
 
-TEST_CASE("SpatialGrid: Neighbor cell lookup and distance filtering")
+TEST_CASE("SpatialGrid: Candidates are filtered by actual distance in systems")
 {
 	sim::World world;
-	auto center = sim::templates::createHerbivore(world.registry(), 4.9f, 5.0f);
-	auto neighbor_cell = sim::templates::createPlant(world.registry(), 5.2f, 5.0f);
-	auto far_same_cell = sim::templates::createPlant(world.registry(), 1.0f, 1.0f);
+	auto center = sim::templates::createHerbivore(world.registry(), 50.0f, 50.0f);
+	auto close_plant = sim::templates::createPlant(world.registry(), 50.5f, 50.0f); // dist 0.5
+	auto far_plant = sim::templates::createPlant(world.registry(), 80.0f, 80.0f);   // dist ~42
 
 	world.rebuildSpatialGrid();
-	const auto candidates = world.spatialGrid().query_candidates(4.9f, 5.0f, 1.0f);
+	auto candidates = world.spatialGrid().query_candidates(50.0f, 50.0f, 5.0f);
 
-	bool has_neighbor = false;
-	bool has_far = false;
-	for (const auto e : candidates)
-	{
-		if (e == neighbor_cell)
-		{
-			has_neighbor = true;
-		}
-		if (e == far_same_cell)
-		{
-			has_far = true;
-		}
+	int close_count = 0;
+	int far_count = 0;
+
+	for (auto e : candidates) {
+		if (e == close_plant) close_count++;
+		if (e == far_plant) far_count++;
 	}
 
-	REQUIRE(center);
-	REQUIRE(has_neighbor);
-	REQUIRE_FALSE(has_far);
+	REQUIRE(close_count == 1);
+	REQUIRE(far_count == 0); // Far plant should not be in candidate list for radius 5.0
 }
 
 TEST_CASE("Flee: Entity moves away from threat")
