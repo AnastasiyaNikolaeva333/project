@@ -50,24 +50,19 @@ namespace sim
 	{
 		clear();
 
-		// Делаем отступ 1.0 метр от краев, чтобы никто не застрял при появлении
-		std::uniform_real_distribution<float> dist_x(1.0f, sim::config::WorldWidth - 1.0f);
-		std::uniform_real_distribution<float> dist_y(1.0f, sim::config::WorldHeight - 1.0f);
+		// Отступ 1.5 метра от края (больше радиуса объекта)
+		float margin = 1.5f;
+		std::uniform_real_distribution<float> dist_x(margin, sim::config::WorldWidth - margin);
+		std::uniform_real_distribution<float> dist_y(margin, sim::config::WorldHeight - margin);
 
 		for (int i = 0; i < sim::config::InitialPlants; ++i)
-		{
 			sim::templates::createPlant(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
-		}
 
 		for (int i = 0; i < sim::config::InitialHerbivores; ++i)
-		{
 			sim::templates::createHerbivore(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
-		}
 
 		for (int i = 0; i < sim::config::InitialPredators; ++i)
-		{
 			sim::templates::createPredator(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
-		}
 
 		rebuildSpatialGrid();
 	}

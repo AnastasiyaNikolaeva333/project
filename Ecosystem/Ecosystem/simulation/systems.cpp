@@ -184,7 +184,10 @@ namespace sim::systems
 
 	void updateMovement(ecs::Registry& registry, float dt)
 	{
-		registry.Each<Position, Velocity, Movement, Energy>([dt](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
+		// Радиус объекта в метрах (20px / 10 scale = 2m / 2 = 1m)
+		const float radius = 1.0f;
+
+		registry.Each<Position, Velocity, Movement, Energy>([dt, radius](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
 			if (vel.vx == 0.0f && vel.vy == 0.0f)
 				return;
 
@@ -193,31 +196,34 @@ namespace sim::systems
 
 			bool hit_wall = false;
 
-			// Границы мира из config.h
-			if (next_x < 0.0f) {
-				next_x = 0.0f;
+			// Проверка по X с учетом радиуса
+			if (next_x < radius) {
+				next_x = radius;
 				hit_wall = true;
 			}
-			else if (next_x > sim::config::WorldWidth) {
-				next_x = sim::config::WorldWidth;
-				hit_wall = true;
-			}
-
-			if (next_y < 0.0f) {
-				next_y = 0.0f;
-				hit_wall = true;
-			}
-			else if (next_y > sim::config::WorldHeight) {
-				next_y = sim::config::WorldHeight;
+			else if (next_x > sim::config::WorldWidth - radius) {
+				next_x = sim::config::WorldWidth - radius;
 				hit_wall = true;
 			}
 
+			// Проверка по Y с учетом радиуса
+			if (next_y < radius) {
+				next_y = radius;
+				hit_wall = true;
+			}
+			else if (next_y > sim::config::WorldHeight - radius) {
+				next_y = sim::config::WorldHeight - radius;
+				hit_wall = true;
+			}
+
+			// Если ударились о стену — меняем направление
 			if (hit_wall) {
 				float angle = std::uniform_real_distribution<float>(0.0f, 6.28318f)(sim::config::g_rng);
 				vel.vx = std::cos(angle) * move.max_speed;
 				vel.vy = std::sin(angle) * move.max_speed;
 			}
 
+			// Расход энергии
 			float dist = std::sqrt((next_x - pos.x) * (next_x - pos.x) + (next_y - pos.y) * (next_y - pos.y));
 			energy.current = std::max(0.0f, energy.current - move.energy_cost_per_meter * dist);
 
