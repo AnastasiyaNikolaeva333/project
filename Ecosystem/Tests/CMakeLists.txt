@@ -3,7 +3,7 @@ add_executable(Tests
 )
 
 target_include_directories(Tests PRIVATE
-    ${CMAKE_CURRENT_SOURCE_DIR}/../Ecosystem
+    ${CMAKE_CURRENT_SOURCE_DIR}/..
 )
 
 target_link_libraries(Tests PRIVATE

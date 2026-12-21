@@ -11,70 +11,72 @@
 namespace sim
 {
 
+	namespace
+	{
+		constexpr float spawnMargin = 1.5f;
+	} // namespace
+
 	World::World()
 		: m_grid(config::WorldWidth, config::WorldHeight, config::GridCellSize)
 	{
 	}
 
-	void World::step()
+	void World::Step()
 	{
 		const float dt = config::TimeStep;
 
-		// 1. Базовые процессы
-		systems::updateMetabolism(m_registry, dt);
-		systems::updatePhotosynthesis(m_registry, dt);
+		systems::UpdateMetabolism(m_registry, dt);
+		systems::UpdatePhotosynthesis(m_registry, dt);
 
-		// 2. Поведение (в порядке приоритета)
-		// ВАЖНО: убрали resetVelocity — теперь organism сохраняет направление
-		systems::updateFlee(m_registry, m_grid, dt);
-		systems::updateFeeding(m_registry, m_grid, dt);
-		systems::updateRandomMovement(m_registry, dt);
+		systems::UpdateFlee(m_registry, m_grid, dt);
+		systems::UpdateFeeding(m_registry, m_grid, dt);
+		systems::UpdateRandomMovement(m_registry, dt);
 
-		// 3. Физика
-		systems::updateMovement(m_registry, dt);
+		systems::UpdateMovement(m_registry, dt);
+		RebuildSpatialGrid();
 
-		// 4. Перестраиваем индекс после перемещений
-		rebuildSpatialGrid();
-
-		// 5. Жизненный цикл
-		systems::updateReproduction(m_registry, dt);
-		systems::updateDeath(m_registry);
+		systems::UpdateReproduction(m_registry, dt);
+		systems::UpdateDeath(m_registry);
 	}
 
-	void World::rebuildSpatialGrid()
+	void World::RebuildSpatialGrid()
 	{
-		m_grid.rebuild(m_registry);
+		m_grid.Rebuild(m_registry);
 	}
 
-	void World::initialize()
+	void World::Initialize()
 	{
-		clear();
+		Clear();
 
-		// Отступ 1.5 метра от края (больше радиуса объекта)
-		float margin = 1.5f;
-		std::uniform_real_distribution<float> dist_x(margin, sim::config::WorldWidth - margin);
-		std::uniform_real_distribution<float> dist_y(margin, sim::config::WorldHeight - margin);
+		std::uniform_real_distribution<float> distX(spawnMargin, config::WorldWidth - spawnMargin);
+		std::uniform_real_distribution<float> distY(spawnMargin, config::WorldHeight - spawnMargin);
 
-		for (int i = 0; i < sim::config::InitialPlants; ++i)
-			sim::templates::createPlant(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
+		for (int i = 0; i < config::InitialPlants; ++i)
+		{
+			templates::CreatePlant(m_registry, distX(config::g_rng), distY(config::g_rng));
+		}
 
-		for (int i = 0; i < sim::config::InitialHerbivores; ++i)
-			sim::templates::createHerbivore(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
+		for (int i = 0; i < config::InitialHerbivores; ++i)
+		{
+			templates::CreateHerbivore(m_registry, distX(config::g_rng), distY(config::g_rng));
+		}
 
-		for (int i = 0; i < sim::config::InitialPredators; ++i)
-			sim::templates::createPredator(m_registry, dist_x(sim::config::g_rng), dist_y(sim::config::g_rng));
+		for (int i = 0; i < config::InitialPredators; ++i)
+		{
+			templates::CreatePredator(m_registry, distX(config::g_rng), distY(config::g_rng));
+		}
 
-		rebuildSpatialGrid();
+		RebuildSpatialGrid();
 	}
 
-	void World::clear()
+	void World::Clear()
 	{
-		std::vector<ecs::Entity> all_entities;
-		m_registry.Each<Position>([&all_entities](ecs::Entity entity, const Position&) {
-			all_entities.push_back(entity);
+		std::vector<ecs::Entity> allEntities;
+		m_registry.Each<Position>([&allEntities](ecs::Entity entity, const Position&) {
+			allEntities.push_back(entity);
 			});
 
-		for (auto entity : all_entities)
+		for (const auto entity : allEntities)
 		{
 			m_registry.DestroyEntity(entity);
 		}

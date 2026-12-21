@@ -1,7 +1,7 @@
 find_package(SFML 2.6 COMPONENTS graphics window system REQUIRED)
 
 add_executable(Ecosystem
-    main.cpp
+    Main.cpp
     App.cpp
     Renderer.cpp
 )

@@ -1,8 +1,7 @@
-// app/app.cpp
-#include "app.h"
-#include "../simulation/components.h"
-#include "../simulation/config.h"
-#include "../simulation/templates.h"
+#include "App.h"
+#include "../simulation/Components.h"
+#include "../simulation/Config.h"
+#include "../simulation/Templates.h"
 
 #include <algorithm>
 
@@ -10,126 +9,132 @@ namespace app
 {
 
 	App::App()
-		: m_window(sf::VideoMode({ 1000, 800 }), "Ecosystem Simulator",
+		: m_window(
+			sf::VideoMode({ m_windowWidth, m_windowHeight }),
+			"Ecosystem Simulator",
 			sf::Style::Titlebar | sf::Style::Close)
 		, m_renderer(m_window, m_world)
 	{
-		resetWorld();
-		m_window.setFramerateLimit(60);
+		ResetWorld();
+		m_window.setFramerateLimit(m_frameRateLimit);
 	}
 
-	void App::run()
+	void App::Run()
 	{
 		while (m_window.isOpen())
 		{
-			handleInput();
-			update();
-			m_renderer.render(m_world.registry(), m_sim_time);
+			HandleInput();
+			Update();
+			m_renderer.Render(m_world.Registry(), m_sumTime);
 		}
 	}
 
-	void App::resetWorld()
+	void App::ResetWorld()
 	{
-		m_world.initialize();
-		m_time_accumulator = 0.0f;
-		m_sim_time = 0.0f;
+		m_world.Initialize();
+		m_timeAccumulator = 0.0f;
+		m_sumTime = 0.0f;
 		m_clock.restart();
 	}
 
-	void App::handleInput()
+	void App::HandleInput()
 	{
 		while (const auto event = m_window.pollEvent())
 		{
 			if (event->is<sf::Event::Closed>())
 			{
 				m_window.close();
+				continue;
 			}
-			else if (const auto* keyEvent = event->getIf<sf::Event::KeyPressed>())
+
+			if (const auto* keyEvent = event->getIf<sf::Event::KeyPressed>())
 			{
-				if (keyEvent->code == sf::Keyboard::Key::Space)
+				switch (keyEvent->code)
 				{
-					m_is_paused = !m_is_paused;
+				case sf::Keyboard::Key::Space:
+					m_isPaused = !m_isPaused;
+					break;
+				case sf::Keyboard::Key::R:
+					ResetWorld();
+					break;
+				case sf::Keyboard::Key::N:
+					if (m_isPaused)
+					{
+						m_world.Step();
+						m_sumTime += sim::config::TimeStep;
+					}
+					break;
+				case sf::Keyboard::Key::Equal:
+					m_simulationSpeed = std::min(m_simulationSpeed + m_speedStep, m_maxSpeed);
+					break;
+				case sf::Keyboard::Key::Hyphen:
+					m_simulationSpeed = std::max(m_simulationSpeed - m_speedStep, m_minSpeed);
+					break;
+				case sf::Keyboard::Key::Num1:
+					m_selectedTemplate = 1;
+					break;
+				case sf::Keyboard::Key::Num2:
+					m_selectedTemplate = 2;
+					break;
+				case sf::Keyboard::Key::Num3:
+					m_selectedTemplate = 3;
+					break;
+				default:
+					break;
 				}
-				else if (keyEvent->code == sf::Keyboard::Key::R)
-				{
-					resetWorld();
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::N && m_is_paused)
-				{
-					m_world.step();
-					m_sim_time += sim::config::TimeStep;
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::Equal)
-				{
-					m_simulation_speed = std::min(m_simulation_speed + 0.5f, 5.0f);
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::Hyphen)
-				{
-					m_simulation_speed = std::max(m_simulation_speed - 0.5f, 0.5f);
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::Num1)
-				{
-					m_selected_template = 1;
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::Num2)
-				{
-					m_selected_template = 2;
-				}
-				else if (keyEvent->code == sf::Keyboard::Key::Num3)
-				{
-					m_selected_template = 3;
-				}
+				continue;
 			}
-			else if (const auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>())
+
+			if (const auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>())
 			{
 				if (mouseEvent->button == sf::Mouse::Button::Left)
 				{
-					const auto world_pos = m_renderer.screenToWorld(
+					const sf::Vector2f worldPos = sf::Vector2f{
 						static_cast<float>(mouseEvent->position.x),
-						static_cast<float>(mouseEvent->position.y));
+						static_cast<float>(mouseEvent->position.y) };
 
-					if (m_selected_template == 1)
+					if (m_selectedTemplate == 1)
 					{
-						sim::templates::createPlant(m_world.registry(), world_pos.x, world_pos.y);
+						sim::templates::CreatePlant(m_world.Registry(), worldPos.x, worldPos.y);
 					}
-					else if (m_selected_template == 2)
+					else if (m_selectedTemplate == 2)
 					{
-						sim::templates::createHerbivore(m_world.registry(), world_pos.x, world_pos.y);
+						sim::templates::CreateHerbivore(m_world.Registry(), worldPos.x, worldPos.y);
 					}
-					else if (m_selected_template == 3)
+					else if (m_selectedTemplate == 3)
 					{
-						sim::templates::createPredator(m_world.registry(), world_pos.x, world_pos.y);
+						sim::templates::CreatePredator(m_world.Registry(), worldPos.x, worldPos.y);
 					}
 
-					m_world.rebuildSpatialGrid();
+					m_world.RebuildSpatialGrid();
 				}
 			}
 		}
 	}
 
-	void App::update()
+	void App::Update()
 	{
-		if (m_is_paused)
+		if (m_isPaused)
 		{
 			m_clock.restart();
 			return;
 		}
 
-		const float frame_time = m_clock.restart().asSeconds();
-		m_time_accumulator += frame_time * m_simulation_speed;
+		const float frameTime = m_clock.restart().asSeconds();
+		m_timeAccumulator += frameTime * m_simulationSpeed;
 
 		const float dt = sim::config::TimeStep;
-		const float max_accumulator = dt * 5.0f;
-		if (m_time_accumulator > max_accumulator)
+		const float maxAccumulator = dt * m_maxAccumulatorSteps;
+		if (m_timeAccumulator > maxAccumulator)
 		{
-			m_time_accumulator = max_accumulator;
+			m_timeAccumulator = maxAccumulator;
 		}
 
-		while (m_time_accumulator >= dt)
+		while (m_timeAccumulator >= dt)
 		{
-			m_world.step();
-			m_time_accumulator -= dt;
-			m_sim_time += dt;
+			m_world.Step();
+			m_timeAccumulator -= dt;
+			m_sumTime += dt;
 		}
 	}
 

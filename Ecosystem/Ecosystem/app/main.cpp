@@ -1,8 +1,8 @@
-﻿#include "../app/app.h"
+#include "App.h"
 
 int main()
 {
 	app::App app;
-	app.run();
+	app.Run();
 	return 0;
 }

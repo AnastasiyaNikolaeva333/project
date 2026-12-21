@@ -7,9 +7,9 @@ target_sources(ecs INTERFACE
   FILE_SET HEADERS BASE_DIRS ${CMAKE_CURRENT_SOURCE_DIR} FILES
     "Ecs.h"
     "Entity.h"
-    "Entity_manager.h"
+    "EntityManager.h"
     "Registry.h"
-    "detail/ComponentStorage.h"
+    "Detail/ComponentStorage.h"
 )
 
 target_compile_features(ecs INTERFACE cxx_std_23)

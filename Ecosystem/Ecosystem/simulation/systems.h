@@ -5,17 +5,17 @@
 
 namespace sim::systems
 {
-	// 1. Базовые процессы
-	void updateMetabolism(ecs::Registry& registry, float dt);
-	void updatePhotosynthesis(ecs::Registry& registry, float dt);
 
-	// 2. Поведение (в порядке приоритета!)
-	void updateFlee(ecs::Registry& registry, const SpatialGrid& grid, float dt);
-	void updateFeeding(ecs::Registry& registry, const SpatialGrid& grid, float dt);
-	void updateRandomMovement(ecs::Registry& registry, float dt);
+	void UpdateMetabolism(ecs::Registry& registry, float dt);
+	void UpdatePhotosynthesis(ecs::Registry& registry, float dt);
+	void ResetVelocity(ecs::Registry& registry);
 
-	// 3. Физика и жизненный цикл
-	void updateMovement(ecs::Registry& registry, float dt);
-	void updateReproduction(ecs::Registry& registry, float dt);
-	void updateDeath(ecs::Registry& registry);
+	void UpdateFlee(ecs::Registry& registry, const SpatialGrid& grid, float dt);
+	void UpdateFeeding(ecs::Registry& registry, const SpatialGrid& grid, float dt);
+	void UpdateRandomMovement(ecs::Registry& registry, float dt);
+
+	void UpdateMovement(ecs::Registry& registry, float dt);
+	void UpdateReproduction(ecs::Registry& registry, float dt);
+	void UpdateDeath(ecs::Registry& registry);
+
 } // namespace sim::systems

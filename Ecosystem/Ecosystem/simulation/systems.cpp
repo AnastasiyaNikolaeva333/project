@@ -1,4 +1,4 @@
-﻿#include "systems.h"
+#include "Systems.h"
 
 #include "Components.h"
 #include "Config.h"
@@ -6,31 +6,35 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <random>
 #include <vector>
 
 namespace sim::systems
 {
 
-	void updateMetabolism(ecs::Registry& registry, float dt)
+	namespace
+	{
+		constexpr float twoPi = std::numbers::pi_v<float> *2.0f;
+		constexpr float minDirectionLengthSq = 0.000001f;
+		constexpr float entityBoundaryRadius = 1.0f;
+	} // namespace
+
+	void UpdateMetabolism(ecs::Registry& registry, float dt)
 	{
 		registry.Each<Energy, Metabolism>([dt](ecs::Entity, Energy& energy, const Metabolism& meta) {
-			energy.current -= meta.cost_per_second * dt;
-			if (energy.current < 0.0f)
-				energy.current = 0.0f;
+			energy.current = std::max(0.0f, energy.current - meta.costPerSecond * dt);
 			});
 	}
 
-	void updatePhotosynthesis(ecs::Registry& registry, float dt)
+	void UpdatePhotosynthesis(ecs::Registry& registry, float dt)
 	{
 		registry.Each<Energy, Photosynthesis>([dt](ecs::Entity, Energy& energy, const Photosynthesis& photo) {
-			energy.current += photo.gain_per_second * dt;
-			if (energy.current > energy.max)
-				energy.current = energy.max;
+			energy.current = std::min(energy.max, energy.current + photo.gainPerSecond * dt);
 			});
 	}
 
-	void resetVelocity(ecs::Registry& registry)
+	void ResetVelocity(ecs::Registry& registry)
 	{
 		registry.Each<Velocity>([](ecs::Entity, Velocity& vel) {
 			vel.vx = 0.0f;
@@ -38,317 +42,403 @@ namespace sim::systems
 			});
 	}
 
-	void updateFlee(ecs::Registry& registry, const SpatialGrid& grid, float /*dt*/)
+	void UpdateFlee(ecs::Registry& registry, const SpatialGrid& grid, float /*dt*/)
 	{
+		std::vector<ecs::Entity> candidates;
+
 		registry.Each<Position, Velocity, Movement, Flee, FoodSource>(
-			[&registry, &grid](ecs::Entity entity, Position& pos, Velocity& vel, const Movement& move, const Flee& flee, const FoodSource& my_food) {
-				auto candidates = grid.query_candidates(pos.x, pos.y, flee.danger_radius);
-				float threat_x = 0.0f, threat_y = 0.0f;
-				int threat_count = 0;
-
-				for (ecs::Entity cand : candidates)
-				{
-					if (cand == entity)
-						continue;
-					const auto* cand_pos = registry.FindComponent<Position>(cand);
-					const auto* cand_diet = registry.FindComponent<Diet>(cand);
-					if (!cand_pos || !cand_diet)
-						continue;
-
-					float dx = cand_pos->x - pos.x;
-					float dy = cand_pos->y - pos.y;
-					if (dx * dx + dy * dy < flee.danger_radius * flee.danger_radius)
+			[&registry, &grid, &candidates](
+				ecs::Entity entity,
+				const Position& pos,
+				Velocity& vel,
+				const Movement& move,
+				const Flee& flee,
+				const FoodSource& myFood) {
+					if (flee.dangerRadius <= 0.0f)
 					{
-						bool is_threat = false;
-						if (cand_diet->type == DietType::Herbivore && my_food.is_plant_food)
-							is_threat = true;
-						if (cand_diet->type == DietType::Carnivore && my_food.is_animal_food)
-							is_threat = true;
+						return;
+					}
 
-						if (is_threat)
+					grid.QueryCandidatesInto(pos.x, pos.y, flee.dangerRadius, candidates);
+					const float dangerRadiusSq = flee.dangerRadius * flee.dangerRadius;
+
+					float threatX = 0.0f;
+					float threatY = 0.0f;
+					int threatCount = 0;
+
+					for (const ecs::Entity cand : candidates)
+					{
+						if (cand == entity)
 						{
-							threat_x += cand_pos->x;
-							threat_y += cand_pos->y;
-							threat_count++;
+							continue;
+						}
+
+						const auto* candPos = registry.FindComponent<Position>(cand);
+						const auto* candDiet = registry.FindComponent<Diet>(cand);
+						if (!candPos || !candDiet)
+						{
+							continue;
+						}
+
+						const float dx = candPos->x - pos.x;
+						const float dy = candPos->y - pos.y;
+						if (dx * dx + dy * dy < dangerRadiusSq)
+						{
+							const bool isThreat =
+								(candDiet->type == DietType::Herbivore && myFood.isPlantFood) ||
+								(candDiet->type == DietType::Carnivore && myFood.isAnimalFood);
+
+							if (isThreat)
+							{
+								threatX += candPos->x;
+								threatY += candPos->y;
+								++threatCount;
+							}
 						}
 					}
-				}
 
-				// Если есть угроза — ПЕРЕОПРЕДЕЛЯЕМ скорость (убегаем)
-				if (threat_count > 0)
-				{
-					threat_x /= threat_count;
-					threat_y /= threat_count;
-					float dir_x = pos.x - threat_x;
-					float dir_y = pos.y - threat_y;
-					float len = std::sqrt(dir_x * dir_x + dir_y * dir_y);
-					if (len > 0.001f)
+					if (threatCount > 0)
 					{
-						vel.vx = (dir_x / len) * move.max_speed;
-						vel.vy = (dir_y / len) * move.max_speed;
+						threatX /= static_cast<float>(threatCount);
+						threatY /= static_cast<float>(threatCount);
+
+						const float dirX = pos.x - threatX;
+						const float dirY = pos.y - threatY;
+						const float lenSq = dirX * dirX + dirY * dirY;
+						if (lenSq > minDirectionLengthSq)
+						{
+							const float invLen = 1.0f / std::sqrt(lenSq);
+							vel.vx = dirX * invLen * move.maxSpeed;
+							vel.vy = dirY * invLen * move.maxSpeed;
+						}
 					}
-				}
-				// Если угрозы нет — НЕ трогаем скорость (organism продолжает двигаться в выбранном направлении)
 			});
 	}
 
-	void updateFeeding(ecs::Registry& registry, const SpatialGrid& grid, float dt)
+	void UpdateFeeding(ecs::Registry& registry, const SpatialGrid& grid, float dt)
 	{
+		std::vector<ecs::Entity> candidates;
+
 		registry.Each<Position, Velocity, Energy, Diet, Movement>(
-			[&registry, &grid, dt](ecs::Entity entity, Position& pos, Velocity& vel, Energy& energy, const Diet& diet, const Movement& move) {
-				auto candidates = grid.query_candidates(pos.x, pos.y, diet.detection_radius);
-				ecs::Entity nearest_food = ecs::Entity::Null();
-				float min_dist_sq = diet.detection_radius * diet.detection_radius;
-
-				for (ecs::Entity cand : candidates)
-				{
-					if (cand == entity)
-						continue;
-					const auto* cand_pos = registry.FindComponent<Position>(cand);
-					const auto* cand_energy = registry.FindComponent<Energy>(cand);
-					const auto* cand_food = registry.FindComponent<FoodSource>(cand);
-					const auto* cand_diet = registry.FindComponent<Diet>(cand);
-
-					if (!cand_pos || !cand_energy || !cand_food)
-						continue;
-					if (cand_energy->current <= 0.0f)
-						continue;
-
-					bool is_valid_food = false;
-					if (diet.type == DietType::Herbivore && cand_food->is_plant_food)
-						is_valid_food = true;
-					if (diet.type == DietType::Carnivore && cand_food->is_animal_food && (!cand_diet || cand_diet->type != DietType::Carnivore))
-						is_valid_food = true;
-
-					if (is_valid_food)
+			[&registry, &grid, &candidates, dt](
+				ecs::Entity entity,
+				const Position& pos,
+				Velocity& vel,
+				Energy& energy,
+				const Diet& diet,
+				const Movement& move) {
+					if (diet.type == DietType::None || energy.current >= energy.max)
 					{
-						float dx = cand_pos->x - pos.x;
-						float dy = cand_pos->y - pos.y;
-						float dist_sq = dx * dx + dy * dy;
+						return;
+					}
 
-						if (dist_sq <= diet.feeding_radius * diet.feeding_radius)
+					grid.QueryCandidatesInto(pos.x, pos.y, diet.detectionRadius, candidates);
+					const float feedingRadiusSq = diet.feedingRadius * diet.feedingRadius;
+
+					ecs::Entity nearestFood = ecs::Entity::Null();
+					float minDistSq = diet.detectionRadius * diet.detectionRadius;
+
+					for (const ecs::Entity cand : candidates)
+					{
+						if (cand == entity)
 						{
-							// Едим! Передаём энергию
-							float transfer = std::min({ diet.consumption_rate * dt, cand_energy->current, energy.max - energy.current });
+							continue;
+						}
+
+						const auto* candPos = registry.FindComponent<Position>(cand);
+						const auto* candEnergy = registry.FindComponent<Energy>(cand);
+						const auto* candFood = registry.FindComponent<FoodSource>(cand);
+						const auto* candDiet = registry.FindComponent<Diet>(cand);
+
+						if (!candPos || !candEnergy || !candFood || candEnergy->current <= 0.0f)
+						{
+							continue;
+						}
+
+						const bool isValidFood =
+							(diet.type == DietType::Herbivore && candFood->isPlantFood) ||
+							(diet.type == DietType::Carnivore && candFood->isAnimalFood &&
+								(!candDiet || candDiet->type != DietType::Carnivore));
+
+						if (!isValidFood)
+						{
+							continue;
+						}
+
+						const float dx = candPos->x - pos.x;
+						const float dy = candPos->y - pos.y;
+						const float distSq = dx * dx + dy * dy;
+
+						if (distSq <= feedingRadiusSq)
+						{
+							const float transfer = std::min({
+								diet.consumptionRate * dt,
+								candEnergy->current,
+								energy.max - energy.current });
 							energy.current += transfer;
 							registry.GetComponent<Energy>(cand).current -= transfer;
-							// НЕ меняем скорость — organism стоит и ест
+							vel.vx = 0.0f;
+							vel.vy = 0.0f;
 							return;
 						}
-						else if (dist_sq < min_dist_sq)
-						{
-							min_dist_sq = dist_sq;
-							nearest_food = cand;
-						}
-					}
-				}
 
-				// Если нашли еду далеко — ПЕРЕОПРЕДЕЛЯЕМ скорость (идём к еде)
-				if (nearest_food)
-				{
-					const auto* food_pos = registry.FindComponent<Position>(nearest_food);
-					if (food_pos)
-					{
-						float dx = food_pos->x - pos.x;
-						float dy = food_pos->y - pos.y;
-						float len = std::sqrt(dx * dx + dy * dy);
-						if (len > 0.001f)
+						if (distSq < minDistSq)
 						{
-							vel.vx = (dx / len) * move.max_speed;
-							vel.vy = (dy / len) * move.max_speed;
+							minDistSq = distSq;
+							nearestFood = cand;
 						}
 					}
-				}
-				// Если еды нет — НЕ трогаем скорость (organism продолжает двигаться в выбранном направлении)
+
+					if (nearestFood)
+					{
+						if (const auto* foodPos = registry.FindComponent<Position>(nearestFood))
+						{
+							const float dx = foodPos->x - pos.x;
+							const float dy = foodPos->y - pos.y;
+							const float lenSq = dx * dx + dy * dy;
+							if (lenSq > minDirectionLengthSq)
+							{
+								const float invLen = 1.0f / std::sqrt(lenSq);
+								vel.vx = dx * invLen * move.maxSpeed;
+								vel.vy = dy * invLen * move.maxSpeed;
+							}
+						}
+					}
 			});
 	}
 
-	void updateRandomMovement(ecs::Registry& registry, float dt)
+	void UpdateRandomMovement(ecs::Registry& registry, float dt)
 	{
-		registry.Each<Velocity, Movement>([dt](ecs::Entity, Velocity& vel, Movement& move) {
-			// Если organism стоит (скорость = 0) ИЛИ таймер истёк — выбираем новое направление
-			if ((vel.vx == 0.0f && vel.vy == 0.0f) || move.wander_timer <= 0.0f)
+		std::uniform_real_distribution<float> angleDist(0.0f, twoPi);
+
+		registry.Each<Velocity, Movement>([dt, &angleDist](ecs::Entity, Velocity& vel, Movement& move) {
+			if ((vel.vx == 0.0f && vel.vy == 0.0f) || move.wanderTimer <= 0.0f)
 			{
-				float angle = std::uniform_real_distribution<float>(0.0f, 2.0f * 3.14159f)(config::g_rng);
-				vel.vx = std::cos(angle) * move.max_speed;
-				vel.vy = std::sin(angle) * move.max_speed;
-				move.wander_timer = config::WanderDuration; // 6 секунд
+				const float angle = angleDist(config::g_rng);
+				vel.vx = std::cos(angle) * move.maxSpeed;
+				vel.vy = std::sin(angle) * move.maxSpeed;
+				move.wanderTimer = config::WanderDuration;
 			}
 			else
 			{
-				// Organism движется — просто уменьшаем таймер
-				move.wander_timer -= dt;
+				move.wanderTimer -= dt;
 			}
 			});
 	}
 
-	void updateMovement(ecs::Registry& registry, float dt)
+	void UpdateMovement(ecs::Registry& registry, float dt)
 	{
-		// Радиус объекта в метрах (20px / 10 scale = 2m / 2 = 1m)
-		const float radius = 1.0f;
+		std::uniform_real_distribution<float> angleDist(0.0f, twoPi);
 
-		registry.Each<Position, Velocity, Movement, Energy>([dt, radius](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
-			if (vel.vx == 0.0f && vel.vy == 0.0f)
-				return;
+		registry.Each<Position, Velocity, Movement, Energy>(
+			[dt, &angleDist](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
+				if (vel.vx == 0.0f && vel.vy == 0.0f)
+				{
+					return;
+				}
 
-			float next_x = pos.x + vel.vx * dt;
-			float next_y = pos.y + vel.vy * dt;
+				float nextX = pos.x + vel.vx * dt;
+				float nextY = pos.y + vel.vy * dt;
+				bool hitWall = false;
 
-			bool hit_wall = false;
+				if (nextX < entityBoundaryRadius)
+				{
+					nextX = entityBoundaryRadius;
+					hitWall = true;
+				}
+				else if (nextX > config::WorldWidth - entityBoundaryRadius)
+				{
+					nextX = config::WorldWidth - entityBoundaryRadius;
+					hitWall = true;
+				}
 
-			// Проверка по X с учетом радиуса
-			if (next_x < radius) {
-				next_x = radius;
-				hit_wall = true;
-			}
-			else if (next_x > sim::config::WorldWidth - radius) {
-				next_x = sim::config::WorldWidth - radius;
-				hit_wall = true;
-			}
+				if (nextY < entityBoundaryRadius)
+				{
+					nextY = entityBoundaryRadius;
+					hitWall = true;
+				}
+				else if (nextY > config::WorldHeight - entityBoundaryRadius)
+				{
+					nextY = config::WorldHeight - entityBoundaryRadius;
+					hitWall = true;
+				}
 
-			// Проверка по Y с учетом радиуса
-			if (next_y < radius) {
-				next_y = radius;
-				hit_wall = true;
-			}
-			else if (next_y > sim::config::WorldHeight - radius) {
-				next_y = sim::config::WorldHeight - radius;
-				hit_wall = true;
-			}
+				if (hitWall)
+				{
+					const float angle = angleDist(config::g_rng);
+					vel.vx = std::cos(angle) * move.maxSpeed;
+					vel.vy = std::sin(angle) * move.maxSpeed;
+				}
 
-			// Если ударились о стену — меняем направление
-			if (hit_wall) {
-				float angle = std::uniform_real_distribution<float>(0.0f, 6.28318f)(sim::config::g_rng);
-				vel.vx = std::cos(angle) * move.max_speed;
-				vel.vy = std::sin(angle) * move.max_speed;
-			}
+				const float dx = nextX - pos.x;
+				const float dy = nextY - pos.y;
+				const float dist = std::sqrt(dx * dx + dy * dy);
+				energy.current = std::max(0.0f, energy.current - move.energyCostPerMeter * dist);
 
-			// Расход энергии
-			float dist = std::sqrt((next_x - pos.x) * (next_x - pos.x) + (next_y - pos.y) * (next_y - pos.y));
-			energy.current = std::max(0.0f, energy.current - move.energy_cost_per_meter * dist);
-
-			pos.x = next_x;
-			pos.y = next_y;
+				pos.x = nextX;
+				pos.y = nextY;
 			});
 	}
 
-	void updateReproduction(ecs::Registry& registry, float dt)
+	void UpdateReproduction(ecs::Registry& registry, float dt)
 	{
 		struct ReproEvent
 		{
 			ecs::Entity parent;
 			int count;
-			float energy_to_split;
+			float energyToSplit;
 		};
-		std::vector<ReproEvent> events;
 
-		int plant_count = 0;
-		registry.Each<sim::Photosynthesis>([&plant_count](ecs::Entity, const sim::Photosynthesis&) {
-			++plant_count;
+		std::vector<ReproEvent> events;
+		int plantCount = 0;
+		registry.Each<Photosynthesis>([&plantCount](ecs::Entity, const Photosynthesis&) {
+			++plantCount;
 			});
 
 		registry.Each<Position, Energy, Reproduction>(
-			[dt, &events, &plant_count](ecs::Entity entity, const Position&, Energy& energy, Reproduction& repro) {
-				repro.time_since_last += dt;
-				if (energy.current >= energy.max * repro.energy_threshold_ratio && repro.time_since_last >= repro.cooldown_seconds)
+			[dt, &events, &plantCount](ecs::Entity entity, const Position&, Energy& energy, Reproduction& repro) {
+				repro.timeSinceLast += dt;
+				if (energy.current >= energy.max * repro.energyThresholdRatio &&
+					repro.timeSinceLast >= repro.cooldownSeconds)
 				{
-					if (repro.offspring_count > 1)
+					if (repro.offspringCount > 1)
 					{
-						if (plant_count + repro.offspring_count > sim::config::MaxPlants)
+						if (plantCount + repro.offspringCount > config::MaxPlants)
+						{
 							return;
-						plant_count += repro.offspring_count;
+						}
+						plantCount += repro.offspringCount;
 					}
 
-					events.push_back({ entity, repro.offspring_count, energy.current * repro.energy_transfer_ratio });
-					repro.time_since_last = 0.0f;
+					events.push_back({ entity, repro.offspringCount, energy.current * repro.energyTransferRatio });
+					repro.timeSinceLast = 0.0f;
 
-					if (repro.offspring_count > 1)
+					if (repro.offspringCount > 1)
 					{
 						energy.current = 0.0f;
 					}
 					else
 					{
-						energy.current -= (energy.max * repro.energy_transfer_ratio);
+						energy.current -= (energy.max * repro.energyTransferRatio);
 					}
 				}
 			});
 
-		int total_entities = 0;
-		registry.Each<Position>([&total_entities](ecs::Entity, const Position&) {
-			++total_entities;
+		int totalEntities = 0;
+		registry.Each<Position>([&totalEntities](ecs::Entity, const Position&) {
+			++totalEntities;
 			});
+
+		std::uniform_real_distribution<float> mutationDist(0.0f, 1.0f);
 
 		for (const auto& ev : events)
 		{
-			if (total_entities + ev.count > sim::config::MaxEntities)
+			if (ev.count <= 0 || totalEntities + ev.count > config::MaxEntities)
+			{
 				break;
-			total_entities += ev.count;
+			}
 
-			float energy_per_child = ev.energy_to_split / ev.count;
-			const auto* parent_pos = registry.FindComponent<Position>(ev.parent);
-			if (!parent_pos)
+			const auto* parentPos = registry.FindComponent<Position>(ev.parent);
+			const auto* parentEnergy = registry.FindComponent<Energy>(ev.parent);
+			const auto* parentRepro = registry.FindComponent<Reproduction>(ev.parent);
+			const auto* parentRender = registry.FindComponent<Renderable>(ev.parent);
+			if (!parentPos || !parentEnergy || !parentRepro || !parentRender)
+			{
 				continue;
+			}
 
-			bool is_plant = registry.HasComponent<Photosynthesis>(ev.parent);
+			const bool isPlant = registry.HasComponent<Photosynthesis>(ev.parent);
+			const auto* parentPhoto = isPlant ? registry.FindComponent<Photosynthesis>(ev.parent) : nullptr;
+			const auto* parentFood = registry.FindComponent<FoodSource>(ev.parent);
+			const auto* parentMove = registry.FindComponent<Movement>(ev.parent);
+			const auto* parentMeta = registry.FindComponent<Metabolism>(ev.parent);
+			const auto* parentDiet = registry.FindComponent<Diet>(ev.parent);
+			const auto* parentFlee = registry.FindComponent<Flee>(ev.parent);
+
+			const float energyPerChild = ev.energyToSplit / static_cast<float>(ev.count);
+			const float invCount = 1.0f / static_cast<float>(ev.count);
+			totalEntities += ev.count;
 
 			for (int i = 0; i < ev.count; ++i)
 			{
-				float angle = (static_cast<float>(i) / std::max(1, ev.count)) * 2.0f * 3.14159f;
-				float spawn_r = registry.GetComponent<Reproduction>(ev.parent).spawn_radius;
+				const float angle = static_cast<float>(i) * invCount * twoPi;
+				const float sx = std::clamp(
+					parentPos->x + std::cos(angle) * parentRepro->spawnRadius,
+					entityBoundaryRadius,
+					config::WorldWidth - entityBoundaryRadius);
+				const float sy = std::clamp(
+					parentPos->y + std::sin(angle) * parentRepro->spawnRadius,
+					entityBoundaryRadius,
+					config::WorldHeight - entityBoundaryRadius);
 
-				float sx = std::clamp(parent_pos->x + std::cos(angle) * spawn_r, 0.0f, sim::config::WorldWidth);
-				float sy = std::clamp(parent_pos->y + std::sin(angle) * spawn_r, 0.0f, sim::config::WorldHeight);
-
-				ecs::Entity child = registry.CreateEntity();
+				const ecs::Entity child = registry.CreateEntity();
 				registry.AddComponent<Position>(child, Position{ sx, sy });
+				registry.AddComponent<Energy>(child, Energy{ energyPerChild, parentEnergy->max });
 
-				float parent_max = registry.GetComponent<Energy>(ev.parent).max;
-				registry.AddComponent<Energy>(child, Energy{ energy_per_child, parent_max });
-
-				if (is_plant)
+				if (isPlant)
 				{
-					registry.AddComponent<Photosynthesis>(child, registry.GetComponent<Photosynthesis>(ev.parent));
-					registry.AddComponent<FoodSource>(child, registry.GetComponent<FoodSource>(ev.parent));
-					registry.AddComponent<Reproduction>(child, registry.GetComponent<Reproduction>(ev.parent));
-					registry.AddComponent<Renderable>(child, registry.GetComponent<Renderable>(ev.parent));
+					if (parentPhoto)
+					{
+						registry.AddComponent<Photosynthesis>(child, *parentPhoto);
+					}
+					if (parentFood)
+					{
+						registry.AddComponent<FoodSource>(child, *parentFood);
+					}
+					registry.AddComponent<Reproduction>(child, *parentRepro);
 
-					if (std::uniform_real_distribution<float>(0.0f, 1.0f)(sim::config::g_rng) < sim::config::MutationProbability)
+					Renderable childRender = *parentRender;
+					if (mutationDist(config::g_rng) < config::MutationProbability)
 					{
 						registry.AddComponent<Movement>(child, Movement{ 1.0f, 0.1f, 0.0f });
 						registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
 						registry.AddComponent<Metabolism>(child, Metabolism{ 0.5f });
-						auto& render = registry.GetComponent<Renderable>(child);
-						render.has_movement_indicator = true;
-						render.color = ColorType::Blue;
+						childRender.hasMovementIndicator = true;
+						childRender.color = ColorType::Blue;
 					}
+					registry.AddComponent<Renderable>(child, childRender);
 				}
 				else
 				{
 					registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
-					registry.AddComponent<Movement>(child, registry.GetComponent<Movement>(ev.parent));
-					registry.AddComponent<Metabolism>(child, registry.GetComponent<Metabolism>(ev.parent));
-					registry.AddComponent<Diet>(child, registry.GetComponent<Diet>(ev.parent));
-					registry.AddComponent<FoodSource>(child, registry.GetComponent<FoodSource>(ev.parent));
-					registry.AddComponent<Flee>(child, registry.GetComponent<Flee>(ev.parent));
-					registry.AddComponent<Reproduction>(child, registry.GetComponent<Reproduction>(ev.parent));
-					registry.AddComponent<Renderable>(child, registry.GetComponent<Renderable>(ev.parent));
+					if (parentMove)
+					{
+						registry.AddComponent<Movement>(child, *parentMove);
+					}
+					if (parentMeta)
+					{
+						registry.AddComponent<Metabolism>(child, *parentMeta);
+					}
+					if (parentDiet)
+					{
+						registry.AddComponent<Diet>(child, *parentDiet);
+					}
+					if (parentFood)
+					{
+						registry.AddComponent<FoodSource>(child, *parentFood);
+					}
+					if (parentFlee)
+					{
+						registry.AddComponent<Flee>(child, *parentFlee);
+					}
+					registry.AddComponent<Reproduction>(child, *parentRepro);
+					registry.AddComponent<Renderable>(child, *parentRender);
 				}
 			}
 		}
 	}
 
-	void updateDeath(ecs::Registry& registry)
+	void UpdateDeath(ecs::Registry& registry)
 	{
-		std::vector<ecs::Entity> to_destroy;
-
-		registry.Each<Energy>([&to_destroy](ecs::Entity entity, const Energy& energy) {
+		std::vector<ecs::Entity> toDestroy;
+		registry.Each<Energy>([&toDestroy](ecs::Entity entity, const Energy& energy) {
 			if (energy.current <= 0.0f)
 			{
-				to_destroy.push_back(entity);
+				toDestroy.push_back(entity);
 			}
 			});
 
-		for (ecs::Entity entity : to_destroy)
+		for (const ecs::Entity entity : toDestroy)
 		{
 			registry.DestroyEntity(entity);
 		}

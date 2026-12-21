@@ -24,7 +24,7 @@ namespace ecs::detail
 		{
 			assert(!Contains(entity) && "Component for this entity already exists");
 
-			const auto entityIndex = entity.index();
+			const auto entityIndex = entity.Index();
 			const auto oldIndexSize = m_entityToIndex.size();
 
 			if (entityIndex >= oldIndexSize)
@@ -41,15 +41,12 @@ namespace ecs::detail
 			}
 			catch (...)
 			{
-				// Если компонент был добавлен, но push_back(entity) бросил — откатываем компонент.
-				// DenseIndexType тривиален, resize noexcept.
 				if (m_components.size() != denseIndex)
 					m_components.pop_back();
 				m_entityToIndex.resize(oldIndexSize);
 				throw;
 			}
 
-			// Записываем в m_entityToIndex только после успешного добавления в оба вектора.
 			m_entityToIndex[entityIndex] = denseIndex;
 			return m_components.back();
 		}
@@ -59,11 +56,6 @@ namespace ecs::detail
 			return FindDenseIndex(entity) != nullptr;
 		}
 
-		// Указатель на компонент сущности или nullptr, если его нет.
-		// Действителен до структурного изменения этого хранилища: Emplace или Remove.
-		// Remove переносит последний компонент на место удалённого и уничтожает
-		// последний элемент: указатель на удалённый компонент начинает указывать на
-		// другой компонент, а указатель на последний элемент становится висячим.
 		constexpr ComponentType* Find(Entity entity) noexcept
 		{
 			const auto* denseIndex = FindDenseIndex(entity);
@@ -79,13 +71,13 @@ namespace ecs::detail
 		constexpr ComponentType& Get(Entity entity) noexcept
 		{
 			assert(Contains(entity));
-			return m_components[m_entityToIndex[entity.index()]];
+			return m_components[m_entityToIndex[entity.Index()]];
 		}
 
 		constexpr const ComponentType& Get(Entity entity) const noexcept
 		{
 			assert(Contains(entity));
-			return m_components[m_entityToIndex[entity.index()]];
+			return m_components[m_entityToIndex[entity.Index()]];
 		}
 
 		constexpr const std::vector<Entity>& Entities() const noexcept
@@ -101,7 +93,6 @@ namespace ecs::detail
 				return;
 			}
 
-			// Копируем индекс до изменений: указатель ссылается внутрь m_entityToIndex.
 			const auto denseIndex = *denseIndexPtr;
 			const auto lastDenseIndex = static_cast<DenseIndexType>(m_components.size() - 1);
 
@@ -109,12 +100,9 @@ namespace ecs::detail
 			{
 				const auto movedEntity = m_entities[lastDenseIndex];
 
-				// Перемещаем последний компонент в позицию удаляемого компонента, чтобы сохранить плотность массива.
 				m_components[denseIndex] = std::move(m_components[lastDenseIndex]);
-				// Обновляем соответствующую сущность, чтобы она указывала на новый индекс.
 				m_entities[denseIndex] = movedEntity;
-				// Обновляем отображение сущности на индекс для перемещённой сущности.
-				m_entityToIndex[movedEntity.index()] = denseIndex;
+				m_entityToIndex[movedEntity.Index()] = denseIndex;
 			}
 			m_components.pop_back();
 			m_entities.pop_back();
@@ -123,11 +111,9 @@ namespace ecs::detail
 	private:
 		using DenseIndexType = Entity::IndexType;
 
-		// Указатель на элемент m_entityToIndex или nullptr, если компонента нет.
-		// Проверяет границы и совпадение entity: индекс мог быть переиспользован.
 		constexpr const DenseIndexType* FindDenseIndex(Entity entity) const noexcept
 		{
-			const auto entityIndex = entity.index();
+			const auto entityIndex = entity.Index();
 			if (entityIndex >= m_entityToIndex.size())
 			{
 				return nullptr;

@@ -1,40 +1,49 @@
-#include "renderer.h"
-#include "../ecs/ecs.h"
+#include "Renderer.h"
+#include "../ecs/Ecs.h"
 
-#include <iostream>
+#include <algorithm>
 #include <iomanip>
+#include <iostream>
 
 namespace app
 {
-
 	Renderer::Renderer(sf::RenderWindow& window, const sim::World& world)
 		: m_window(window)
 		, m_world(world)
+		, m_triangle(3)
+		, m_square({ 1.0f, 1.0f })
+		, m_circle(0.5f)
+		, m_tail({ 1.0f, m_tailHeight })
+		, m_barBg({ 1.0f, m_energyBarHeight })
+		, m_barFill({ 1.0f, m_energyBarHeight })
 	{
 		const auto size = window.getSize();
-		m_scale_x = static_cast<float>(size.x) / sim::config::WorldWidth;
-		m_scale_y = static_cast<float>(size.y) / sim::config::WorldHeight;
+		m_scaleX = static_cast<float>(size.x) / sim::config::WorldWidth;
+		m_scaleY = static_cast<float>(size.y) / sim::config::WorldHeight;
+
+		m_barBg.setFillColor(sf::Color(50, 50, 50));
+		m_barFill.setFillColor(sf::Color::White);
 	}
 
-	sf::Vector2f Renderer::worldToScreen(float world_x, float world_y) const
+	sf::Vector2f Renderer::WorldToScreen(float worldX, float worldY) const
 	{
-		return { world_x * m_scale_x, world_y * m_scale_y };
+		return { worldX * m_scaleX, worldY * m_scaleY };
 	}
 
-	sf::Vector2f Renderer::screenToWorld(float screen_x, float screen_y) const
+	/*sf::Vector2f Renderer::ScreenToWorld(float screenX, float screenY) const
 	{
-		return { screen_x / m_scale_x, screen_y / m_scale_y };
-	}
+		return { screenX / m_scaleX, screenY / m_scaleY };
+	}*/
 
-	void Renderer::render(const ecs::Registry& registry, float sim_time)
+	void Renderer::Render(const ecs::Registry& registry, float simTime)
 	{
 		m_window.clear(sf::Color(30, 30, 30));
 
-		// --- Отрисовка организмов ---
 		registry.Each<sim::Position, sim::Renderable>(
 			[this, &registry](ecs::Entity entity, const sim::Position& pos, const sim::Renderable& render) {
-				const auto screen_pos = worldToScreen(pos.x, pos.y);
-				const float size = render.size_px;
+				const auto screenPos = WorldToScreen(pos.x, pos.y);
+				const float size = render.sizePx;
+				const float halfSize = size * 0.5f;
 
 				sf::Color color = sf::Color::White;
 				switch (render.color)
@@ -48,74 +57,70 @@ namespace app
 
 				if (render.shape == sim::ShapeType::Triangle)
 				{
-					sf::ConvexShape triangle(3);
-					triangle.setPoint(0, { 0, -size });
-					triangle.setPoint(1, { -size * 0.7f, size * 0.7f });
-					triangle.setPoint(2, { size * 0.7f, size * 0.7f });
-					triangle.setPosition(screen_pos);
-					triangle.setFillColor(color);
-					m_window.draw(triangle);
+					m_triangle.setPoint(0, { 0.0f, -size });
+					m_triangle.setPoint(1, { -size * 0.7f, size * 0.7f });
+					m_triangle.setPoint(2, { size * 0.7f, size * 0.7f });
+					m_triangle.setPosition(screenPos);
+					m_triangle.setFillColor(color);
+					m_window.draw(m_triangle);
 				}
 				else if (render.shape == sim::ShapeType::Square)
 				{
-					sf::RectangleShape square({ size, size });
-					square.setPosition({ screen_pos.x - size / 2, screen_pos.y - size / 2 });
-					square.setFillColor(color);
-					m_window.draw(square);
+					m_square.setSize({ size, size });
+					m_square.setPosition({ screenPos.x - halfSize, screenPos.y - halfSize });
+					m_square.setFillColor(color);
+					m_window.draw(m_square);
 				}
 				else
 				{
-					sf::CircleShape circle(size / 2);
-					circle.setPosition({ screen_pos.x - size / 2, screen_pos.y - size / 2 });
-					circle.setFillColor(color);
-					m_window.draw(circle);
+					m_circle.setRadius(halfSize);
+					m_circle.setPosition({ screenPos.x - halfSize, screenPos.y - halfSize });
+					m_circle.setFillColor(color);
+					m_window.draw(m_circle);
 				}
 
-				if (render.has_movement_indicator)
+				if (render.hasMovementIndicator)
 				{
-					sf::RectangleShape tail({ size * 0.8f, 2.0f });
-					tail.setPosition({ screen_pos.x + size / 2, screen_pos.y - 1.0f });
-					tail.setFillColor(color);
-					m_window.draw(tail);
+					m_tail.setSize({ size * m_tailWidthFactor, m_tailHeight });
+					m_tail.setPosition({ screenPos.x + halfSize, screenPos.y - (m_tailHeight * 0.5f) });
+					m_tail.setFillColor(color);
+					m_window.draw(m_tail);
 				}
 
 				const auto* energy = registry.FindComponent<sim::Energy>(entity);
 				if (energy && energy->max > 0.0f)
 				{
-					const float bar_width = size;
-					const float bar_height = 3.0f;
-					const float fill_ratio = energy->current / energy->max;
+					const float fillRatio = std::clamp(energy->current / energy->max, 0.0f, 1.0f);
+					const float barY = screenPos.y - halfSize - m_energyBarOffsetY;
+					const float barX = screenPos.x - halfSize;
 
-					sf::RectangleShape bar_bg({ bar_width, bar_height });
-					bar_bg.setPosition({ screen_pos.x - size / 2, screen_pos.y - size / 2 - 5.0f });
-					bar_bg.setFillColor(sf::Color(50, 50, 50));
-					m_window.draw(bar_bg);
+					m_barBg.setSize({ size, m_energyBarHeight });
+					m_barBg.setPosition({ barX, barY });
+					m_window.draw(m_barBg);
 
-					sf::RectangleShape bar_fill({ bar_width * fill_ratio, bar_height });
-					bar_fill.setPosition({ screen_pos.x - size / 2, screen_pos.y - size / 2 - 5.0f });
-					bar_fill.setFillColor(sf::Color::White);
-					m_window.draw(bar_fill);
+					m_barFill.setSize({ size * fillRatio, m_energyBarHeight });
+					m_barFill.setPosition({ barX, barY });
+					m_window.draw(m_barFill);
 				}
 			});
 
-		// --- Статистика в консоль (раз в секунду) ---
-		static int last_printed_second = -1;
-		const int current_second = static_cast<int>(sim_time);
-		if (current_second > last_printed_second)
+		static int lastPrintedSecond = -1;
+		const int currentSecond = static_cast<int>(simTime);
+		if (currentSecond > lastPrintedSecond)
 		{
-			last_printed_second = current_second;
+			lastPrintedSecond = currentSecond;
 
 			int total = 0, photosyn = 0, herbivores = 0, carnivores = 0, movable = 0;
-			registry.Each<sim::Position>([&total](ecs::Entity, const sim::Position&) { total++; });
-			registry.Each<sim::Photosynthesis>([&photosyn](ecs::Entity, const sim::Photosynthesis&) { photosyn++; });
+			registry.Each<sim::Position>([&total](ecs::Entity, const sim::Position&) { ++total; });
+			registry.Each<sim::Photosynthesis>([&photosyn](ecs::Entity, const sim::Photosynthesis&) { ++photosyn; });
 			registry.Each<sim::Diet>([&herbivores, &carnivores](ecs::Entity, const sim::Diet& diet) {
-				if (diet.type == sim::DietType::Herbivore) herbivores++;
-				if (diet.type == sim::DietType::Carnivore) carnivores++;
+				if (diet.type == sim::DietType::Herbivore) ++herbivores;
+				if (diet.type == sim::DietType::Carnivore) ++carnivores;
 				});
-			registry.Each<sim::Movement>([&movable](ecs::Entity, const sim::Movement&) { movable++; });
+			registry.Each<sim::Movement>([&movable](ecs::Entity, const sim::Movement&) { ++movable; });
 
 			std::cout << std::fixed << std::setprecision(1);
-			std::cout << "[Stats] Time: " << sim_time << "s"
+			std::cout << "[Stats] Time: " << simTime << "s"
 				<< " | Total: " << total
 				<< " | Photosyn: " << photosyn
 				<< " | Herbivores: " << herbivores

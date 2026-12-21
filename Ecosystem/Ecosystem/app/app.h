@@ -1,8 +1,7 @@
-// app/app.h
 #pragma once
 
-#include "../simulation/world.h"
-#include "renderer.h"
+#include "../simulation/World.h"
+#include "Renderer.h"
 
 #include <SFML/Graphics.hpp>
 
@@ -13,24 +12,32 @@ namespace app
 	{
 	public:
 		App();
-		void run();
+		void Run();
 
 	private:
-		void handleInput();
-		void update();
-		void resetWorld();
+		const unsigned int m_windowWidth = 1000;
+		const unsigned int m_windowHeight = 800;
+		const unsigned int m_frameRateLimit = 60;
+		const float m_speedStep = 0.5f;
+		const float m_minSpeed = 0.5f;
+		const float m_maxSpeed = 5.0f;
+		const float m_maxAccumulatorSteps = 5.0f;
 
 		sf::RenderWindow m_window;
 		sim::World m_world;
 		Renderer m_renderer;
 
-		bool m_is_paused = false;
-		float m_simulation_speed = 1.0f;
-		float m_time_accumulator = 0.0f;
-		float m_sim_time = 0.0f;
-		int m_selected_template = 1; // 1 = Plant, 2 = Herbivore, 3 = Predator
+		bool m_isPaused = false;
+		float m_simulationSpeed = 1.0f;
+		float m_timeAccumulator = 0.0f;
+		float m_sumTime = 0.0f;
+		int m_selectedTemplate = 1;
 
 		sf::Clock m_clock;
+
+		void HandleInput();
+		void Update();
+		void ResetWorld();
 	};
 
 } // namespace app
