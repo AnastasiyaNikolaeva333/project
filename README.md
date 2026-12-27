@@ -21,9 +21,11 @@
 ### Windows (Visual Studio 2022)
 
 ```bash
+cd C:\Users\User\Desktop\do\Ecosystem\Ecosystem
+rmdir /s /q build
 mkdir build
 cd build
-cmake .. -G "Visual Studio 17 2022" -A x64 -DBOOST_ROOT="путь/к/boost" -DSFML_DIR="путь/к/SFML/lib/cmake/SFML"
+cmake .. -G "Visual Studio 17 2022" -A x64 -DBOOST_ROOT="C:\Users\User\Desktop\Study\OOD\lab4\boost_1_92_0" -DSFML_DIR="C:\Users\User\Desktop\Study\OOD\lab4\SFML-3.1.0\lib\cmake\SFML"
 cmake --build . --config Release
 ```
 
@@ -54,6 +56,9 @@ cmake --build . --config Release
 ## Запуск симулятора
 
 ```bash
+copy "C:\Users\User\Desktop\Study\OOD\lab4\SFML-3.1.0\bin\sfml-graphics-3.dll" "C:\Users\User\Desktop\do\Ecosystem\Ecosystem\build\app\Release\"
+copy "C:\Users\User\Desktop\Study\OOD\lab4\SFML-3.1.0\bin\sfml-window-3.dll" "C:\Users\User\Desktop\do\Ecosystem\Ecosystem\build\app\Release\"
+copy "C:\Users\User\Desktop\Study\OOD\lab4\SFML-3.1.0\bin\sfml-system-3.dll" "C:\Users\User\Desktop\do\Ecosystem\Ecosystem\build\app\Release\"
 .\app\Release\Ecosystem.exe
 ```
 
@@ -140,8 +145,6 @@ cmake --build . --config Release
 | 100 | 0.03 |
 | 1 000 | 1.2 |
 | 10 000 | 80 |
-
-Для поиска соседей используется **SpatialGrid** (равномерная сетка), что снижает сложность с O(N²) до почти O(N).
 
 ---
 
