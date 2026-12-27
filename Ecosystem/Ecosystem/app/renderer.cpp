@@ -6,7 +6,6 @@
 
 namespace app
 {
-
 	Renderer::Renderer(sf::RenderWindow& window, const sim::World& world)
 		: m_window(window)
 		, m_world(world)
@@ -71,39 +70,35 @@ namespace app
 	{
 		const float avgScale = (m_scaleX + m_scaleY) * 0.5f;
 
-		if (debugFlags.showDetectionRadius)
-		{
-			if (const auto* diet = registry.FindComponent<sim::Diet>(entity); diet && diet->detectionRadius > 0.0f)
+		auto drawCircle = [this, &screenPos, avgScale](float radiusWorld, sf::Color outlineColor) {
+			if (radiusWorld <= 0.0f)
 			{
-				const float r = diet->detectionRadius * avgScale;
-				m_debugCircle.setRadius(r);
-				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
-				m_debugCircle.setOutlineColor(sf::Color(255, 220, 60, 210));
-				m_window.draw(m_debugCircle);
+				return;
 			}
-		}
+			const float r = radiusWorld * avgScale;
+			m_debugCircle.setRadius(r);
+			m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
+			m_debugCircle.setOutlineColor(outlineColor);
+			m_window.draw(m_debugCircle);
+			};
 
-		if (debugFlags.showFeedingRadius)
+		if (const auto* diet = registry.FindComponent<sim::Diet>(entity))
 		{
-			if (const auto* diet = registry.FindComponent<sim::Diet>(entity); diet && diet->feedingRadius > 0.0f)
+			if (debugFlags.showDetectionRadius)
 			{
-				const float r = diet->feedingRadius * avgScale;
-				m_debugCircle.setRadius(r);
-				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
-				m_debugCircle.setOutlineColor(sf::Color(0, 220, 255, 230));
-				m_window.draw(m_debugCircle);
+				drawCircle(diet->detectionRadius, sf::Color(255, 220, 60, 210));
+			}
+			if (debugFlags.showFeedingRadius)
+			{
+				drawCircle(diet->feedingRadius, sf::Color(0, 220, 255, 230));
 			}
 		}
 
 		if (debugFlags.showDangerRadius)
 		{
-			if (const auto* flee = registry.FindComponent<sim::Flee>(entity); flee && flee->dangerRadius > 0.0f)
+			if (const auto* flee = registry.FindComponent<sim::Flee>(entity))
 			{
-				const float r = flee->dangerRadius * avgScale;
-				m_debugCircle.setRadius(r);
-				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
-				m_debugCircle.setOutlineColor(sf::Color(255, 90, 180, 220));
-				m_window.draw(m_debugCircle);
+				drawCircle(flee->dangerRadius, sf::Color(255, 90, 180, 220));
 			}
 		}
 	}

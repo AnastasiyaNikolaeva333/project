@@ -19,13 +19,6 @@ namespace sim::systems
 		constexpr float minDirectionLengthSq = 0.000001f;
 		constexpr float entityBoundaryRadius = 1.5f;
 
-		struct ReproEvent
-		{
-			ecs::Entity parent;
-			int count;
-			float energyToSplit;
-		};
-
 		// --- Вспомогательные функции расчёта характеристик с учётом модификаторов ---
 
 		float EffectiveSpeed(const ecs::Registry& registry, ecs::Entity entity, const Movement& move)
@@ -170,7 +163,7 @@ namespace sim::systems
 			}
 		}
 
-		// Обрабатывает одно сущностное действие поиска/поедания пищи для выбранной сущности
+		// Обрабатывает поиск и поедание пищи для одной сущности
 		void StepEntityFeeding(
 			ecs::Registry& registry,
 			const SpatialGrid& grid,
@@ -202,7 +195,7 @@ namespace sim::systems
 				}
 
 				const auto* candPos = registry.FindComponent<Position>(cand);
-				const auto* candEnergy = registry.FindComponent<Energy>(cand);
+				auto* candEnergy = registry.FindComponent<Energy>(cand);
 				const auto* candFood = registry.FindComponent<FoodSource>(cand);
 				const auto* candDiet = registry.FindComponent<Diet>(cand);
 
@@ -221,12 +214,11 @@ namespace sim::systems
 
 				if (distSq <= feedingRadiusSq)
 				{
-					const float transfer = std::min({
-						diet.consumptionRate * dt,
-						candEnergy->current,
-						energy.max - energy.current });
+					// Ограничиваем передачу энергии скоростью питания, запасом жертвы и свободной ёмкостью едока
+					float transfer = std::min(diet.consumptionRate * dt, candEnergy->current);
+					transfer = std::min(transfer, energy.max - energy.current);
 					energy.current += transfer;
-					registry.GetComponent<Energy>(cand).current -= transfer;
+					candEnergy->current -= transfer;
 
 					if (const auto* poison = registry.FindComponent<Poisonous>(cand))
 					{
@@ -255,65 +247,27 @@ namespace sim::systems
 			}
 		}
 
-		// --- Вспомогательные функции размножения и единых мутаций потомков ---
+		// --- Вспомогательные функции размножения и мутаций потомка ---
 
-		void CollectReproEvents(
-			ecs::Registry& registry,
-			float dt,
-			std::vector<ReproEvent>& events,
-			int& plantCount)
-		{
-			registry.Each<Position, Energy, Reproduction>(
-				[dt, &events, &plantCount](ecs::Entity entity, const Position&, Energy& energy, Reproduction& repro) {
-					repro.timeSinceLast += dt;
-					if (energy.current < energy.max * repro.energyThresholdRatio ||
-						repro.timeSinceLast < repro.cooldownSeconds)
-					{
-						return;
-					}
-
-					if (repro.offspringCount > 1)
-					{
-						if (plantCount + repro.offspringCount > config::MaxPlants)
-						{
-							return;
-						}
-						plantCount += repro.offspringCount;
-					}
-
-					events.push_back({ entity, repro.offspringCount, energy.current * repro.energyTransferRatio });
-					repro.timeSinceLast = 0.0f;
-
-					if (repro.offspringCount > 1)
-					{
-						energy.current = 0.0f;
-					}
-					else
-					{
-						energy.current -= (energy.max * repro.energyTransferRatio);
-					}
-				});
-		}
-
-		// Применяет мутации модификаторов параметров для любого потомка
-		void ApplyParamMutations(
+		// Шаг 1 мутаций: модификаторы числовых характеристик потомка
+		void ApplyTraitMutations(
 			ecs::Registry& registry,
 			ecs::Entity child,
 			bool hasPhotoOnChild,
 			std::uniform_real_distribution<float>& mutationDist)
 		{
 			TraitModifiers mods{};
-			bool modsChanged = false;
+			bool changed = false;
 
 			if (mutationDist(config::g_rng) < config::ParamMutationChance)
 			{
 				mods.speedMultiplier *= config::SpeedBoostFactor;
-				modsChanged = true;
+				changed = true;
 			}
 			if (hasPhotoOnChild && mutationDist(config::g_rng) < config::ParamMutationChance)
 			{
 				mods.photoMultiplier *= config::PhotoBoostFactor;
-				modsChanged = true;
+				changed = true;
 			}
 			if (mutationDist(config::g_rng) < config::ParamMutationChance)
 			{
@@ -322,26 +276,23 @@ namespace sim::systems
 				{
 					energy->max *= config::MaxEnergyBoostFactor;
 				}
-				modsChanged = true;
+				changed = true;
 			}
 
-			if (modsChanged)
+			if (changed)
 			{
 				registry.AddComponent<TraitModifiers>(child, mods);
 			}
 		}
 
-		// Единая функция мутаций для любого потомка: мутации не наследуются от родителя,
-		// каждый потомок получает новые мутации независимо и по одинаковым вероятностям.
-		void ApplyUniformChildMutations(
+		// Шаг 2 мутаций: приобретение/потеря способностей и ядовитости заново для каждого потомка
+		void ApplyAbilityMutations(
 			ecs::Registry& registry,
 			ecs::Entity child,
-			bool hasPhotoOnChild,
+			bool& hasPhotoOnChild,
 			Renderable& childRender,
 			std::uniform_real_distribution<float>& mutationDist)
 		{
-			ApplyParamMutations(registry, child, hasPhotoOnChild, mutationDist);
-
 			if (!registry.HasComponent<Movement>(child) &&
 				mutationDist(config::g_rng) < config::MutationProbability)
 			{
@@ -374,103 +325,20 @@ namespace sim::systems
 				}
 			}
 
-			// Ядовитость отмечается пурпурным цветом, чтобы её было видно в симуляции
 			if (isPoisonous)
 			{
 				childRender.color = ColorType::Magenta;
 			}
 		}
 
-		void AddPlantChild(
+		// Копирует базовые компоненты родителя потомку (без переноса мутаций) и применяет новые мутации
+		void CreateOffspring(
 			ecs::Registry& registry,
-			ecs::Entity child,
-			const Photosynthesis* parentPhoto,
-			const FoodSource* parentFood,
-			const Reproduction& parentRepro,
-			const Renderable& parentRender,
-			std::uniform_real_distribution<float>& mutationDist)
-		{
-			bool hasPhoto = false;
-			if (parentPhoto)
-			{
-				registry.AddComponent<Photosynthesis>(child, *parentPhoto);
-				hasPhoto = true;
-			}
-			if (parentFood)
-			{
-				registry.AddComponent<FoodSource>(child, *parentFood);
-			}
-			registry.AddComponent<Reproduction>(child, parentRepro);
-
-			Renderable childRender = parentRender;
-			childRender.color = hasPhoto ? ColorType::Green : ColorType::Gray;
-			childRender.hasMovementIndicator = false;
-
-			ApplyUniformChildMutations(registry, child, hasPhoto, childRender, mutationDist);
-			registry.AddComponent<Renderable>(child, childRender);
-		}
-
-		void AddAnimalChild(
-			ecs::Registry& registry,
-			ecs::Entity child,
-			const Movement* parentMove,
-			const Metabolism* parentMeta,
-			const Diet* parentDiet,
-			const FoodSource* parentFood,
-			const Flee* parentFlee,
-			const PoisonResistance* parentResist,
-			const Reproduction& parentRepro,
-			const Renderable& parentRender,
-			std::uniform_real_distribution<float>& mutationDist)
-		{
-			registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
-			if (parentMove)
-			{
-				registry.AddComponent<Movement>(child, *parentMove);
-			}
-			if (parentMeta)
-			{
-				registry.AddComponent<Metabolism>(child, *parentMeta);
-			}
-			if (parentDiet)
-			{
-				registry.AddComponent<Diet>(child, *parentDiet);
-			}
-			if (parentFood)
-			{
-				registry.AddComponent<FoodSource>(child, *parentFood);
-			}
-			if (parentFlee)
-			{
-				registry.AddComponent<Flee>(child, *parentFlee);
-			}
-			if (parentResist)
-			{
-				registry.AddComponent<PoisonResistance>(child, *parentResist);
-			}
-			registry.AddComponent<Reproduction>(child, parentRepro);
-
-			Renderable childRender = parentRender;
-			childRender.hasMovementIndicator = registry.HasComponent<Movement>(child);
-
-			ApplyUniformChildMutations(registry, child, false, childRender, mutationDist);
-			registry.AddComponent<Renderable>(child, childRender);
-		}
-
-		// Создаёт потомка с унаследованными базовыми компонентами, но без наследования мутаций
-		void SpawnChild(
-			ecs::Registry& registry,
+			ecs::Entity parent,
 			const Position& parentPos,
 			const Energy& parentEnergy,
 			const Reproduction& parentRepro,
 			const Renderable& parentRender,
-			const Photosynthesis* parentPhoto,
-			const FoodSource* parentFood,
-			const Movement* parentMove,
-			const Metabolism* parentMeta,
-			const Diet* parentDiet,
-			const Flee* parentFlee,
-			const PoisonResistance* parentResist,
 			bool isPlant,
 			int childIndex,
 			int totalCount,
@@ -490,24 +358,57 @@ namespace sim::systems
 			const ecs::Entity child = registry.CreateEntity();
 			registry.AddComponent<Position>(child, Position{ sx, sy });
 			registry.AddComponent<Energy>(child, Energy{ energyPerChild, parentEnergy.max });
+			registry.AddComponent<Reproduction>(child, parentRepro);
 
+			bool hasPhoto = false;
+			if (const auto* photo = registry.FindComponent<Photosynthesis>(parent))
+			{
+				registry.AddComponent<Photosynthesis>(child, *photo);
+				hasPhoto = true;
+			}
+			if (const auto* food = registry.FindComponent<FoodSource>(parent))
+			{
+				registry.AddComponent<FoodSource>(child, *food);
+			}
+			if (!isPlant)
+			{
+				registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
+				if (const auto* move = registry.FindComponent<Movement>(parent))
+				{
+					registry.AddComponent<Movement>(child, *move);
+				}
+				if (const auto* meta = registry.FindComponent<Metabolism>(parent))
+				{
+					registry.AddComponent<Metabolism>(child, *meta);
+				}
+				if (const auto* diet = registry.FindComponent<Diet>(parent))
+				{
+					registry.AddComponent<Diet>(child, *diet);
+				}
+				if (const auto* flee = registry.FindComponent<Flee>(parent))
+				{
+					registry.AddComponent<Flee>(child, *flee);
+				}
+				if (const auto* resist = registry.FindComponent<PoisonResistance>(parent))
+				{
+					registry.AddComponent<PoisonResistance>(child, *resist);
+				}
+			}
+
+			Renderable childRender = parentRender;
 			if (isPlant)
 			{
-				AddPlantChild(registry, child, parentPhoto, parentFood, parentRepro,
-					parentRender, mutationDist);
+				childRender.color = hasPhoto ? ColorType::Green : ColorType::Gray;
+				childRender.hasMovementIndicator = false;
 			}
 			else
 			{
-				AddAnimalChild(registry, child, parentMove, parentMeta, parentDiet,
-					parentFood, parentFlee, parentResist, parentRepro, parentRender, mutationDist);
+				childRender.hasMovementIndicator = registry.HasComponent<Movement>(child);
 			}
-		}
 
-		int CountEntities(const ecs::Registry& registry)
-		{
-			int total = 0;
-			registry.Each<Position>([&total](ecs::Entity, const Position&) { ++total; });
-			return total;
+			ApplyTraitMutations(registry, child, hasPhoto, mutationDist);
+			ApplyAbilityMutations(registry, child, hasPhoto, childRender, mutationDist);
+			registry.AddComponent<Renderable>(child, childRender);
 		}
 	} // namespace
 
@@ -668,51 +569,86 @@ namespace sim::systems
 
 	void UpdateReproduction(ecs::Registry& registry, float dt)
 	{
-		std::vector<ReproEvent> events;
+		struct Candidate
+		{
+			ecs::Entity entity;
+			Position pos;
+			Energy energy;
+			Reproduction repro;
+			Renderable render;
+		};
+
+		std::vector<Candidate> ready;
+		int totalEntities = 0;
 		int plantCount = 0;
+
+		registry.Each<Position>([&totalEntities](ecs::Entity, const Position&) {
+			++totalEntities;
+			});
 		registry.Each<Photosynthesis>([&plantCount](ecs::Entity, const Photosynthesis&) {
 			++plantCount;
 			});
 
-		CollectReproEvents(registry, dt, events, plantCount);
+		registry.Each<Position, Energy, Reproduction, Renderable>(
+			[dt, &ready](ecs::Entity entity, const Position& pos, Energy& energy, Reproduction& repro, const Renderable& render) {
+				repro.timeSinceLast += dt;
+				if (energy.current < energy.max * repro.energyThresholdRatio ||
+					repro.timeSinceLast < repro.cooldownSeconds ||
+					repro.offspringCount <= 0)
+				{
+					return;
+				}
 
-		int totalEntities = CountEntities(registry);
+				ready.push_back(Candidate{ entity, pos, energy, repro, render });
+			});
+
 		std::uniform_real_distribution<float> mutationDist(0.0f, 1.0f);
 
-		for (const auto& ev : events)
+		for (auto& item : ready)
 		{
-			if (ev.count <= 0 || totalEntities + ev.count > config::MaxEntities)
+			if (totalEntities + item.repro.offspringCount > config::MaxEntities)
 			{
 				break;
 			}
 
-			const auto* parentPos = registry.FindComponent<Position>(ev.parent);
-			const auto* parentEnergy = registry.FindComponent<Energy>(ev.parent);
-			const auto* parentRepro = registry.FindComponent<Reproduction>(ev.parent);
-			const auto* parentRender = registry.FindComponent<Renderable>(ev.parent);
-			if (!parentPos || !parentEnergy || !parentRepro || !parentRender)
+			const bool isPlant = registry.HasComponent<Photosynthesis>(item.entity);
+			if (isPlant && plantCount + item.repro.offspringCount > config::MaxPlants)
 			{
 				continue;
 			}
 
-			const bool isPlant = registry.HasComponent<Photosynthesis>(ev.parent);
-			const auto* parentPhoto = isPlant ? registry.FindComponent<Photosynthesis>(ev.parent) : nullptr;
-			const auto* parentFood = registry.FindComponent<FoodSource>(ev.parent);
-			const auto* parentMove = registry.FindComponent<Movement>(ev.parent);
-			const auto* parentMeta = registry.FindComponent<Metabolism>(ev.parent);
-			const auto* parentDiet = registry.FindComponent<Diet>(ev.parent);
-			const auto* parentFlee = registry.FindComponent<Flee>(ev.parent);
-			const auto* parentResist = registry.FindComponent<PoisonResistance>(ev.parent);
-
-			const float energyPerChild = ev.energyToSplit / static_cast<float>(ev.count);
-			totalEntities += ev.count;
-
-			for (int i = 0; i < ev.count; ++i)
+			auto* parentEnergy = registry.FindComponent<Energy>(item.entity);
+			auto* parentRepro = registry.FindComponent<Reproduction>(item.entity);
+			if (!parentEnergy || !parentRepro)
 			{
-				SpawnChild(registry, *parentPos, *parentEnergy, *parentRepro, *parentRender,
-					parentPhoto, parentFood, parentMove, parentMeta, parentDiet, parentFlee,
-					parentResist,
-					isPlant, i, ev.count, energyPerChild, mutationDist);
+				continue;
+			}
+
+			const float energyToSplit = (item.repro.offspringCount > 1)
+				? parentEnergy->current * item.repro.energyTransferRatio
+				: std::min(parentEnergy->current, parentEnergy->max * item.repro.energyTransferRatio);
+			const float energyPerChild = energyToSplit / static_cast<float>(item.repro.offspringCount);
+
+			parentRepro->timeSinceLast = 0.0f;
+			if (item.repro.offspringCount > 1)
+			{
+				parentEnergy->current = 0.0f;
+			}
+			else
+			{
+				parentEnergy->current = std::max(0.0f, parentEnergy->current - energyToSplit);
+			}
+
+			for (int i = 0; i < item.repro.offspringCount; ++i)
+			{
+				CreateOffspring(registry, item.entity, item.pos, *parentEnergy, item.repro,
+					item.render, isPlant, i, item.repro.offspringCount, energyPerChild, mutationDist);
+			}
+
+			totalEntities += item.repro.offspringCount;
+			if (isPlant)
+			{
+				plantCount += item.repro.offspringCount;
 			}
 		}
 	}
