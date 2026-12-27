@@ -3,138 +3,106 @@
 #include "../simulation/Config.h"
 #include "../simulation/Templates.h"
 
-#include <algorithm>
-
 namespace app
 {
 
 	App::App()
-		: m_window(
-			sf::VideoMode({ m_windowWidth, m_windowHeight }),
-			"Ecosystem Simulator",
+		: m_window(sf::VideoMode(1000, 800), "Ecosystem Simulator",
 			sf::Style::Titlebar | sf::Style::Close)
 		, m_renderer(m_window, m_world)
+		, m_sim_time(0.0f)
 	{
-		ResetWorld();
-		m_window.setFramerateLimit(m_frameRateLimit);
+		m_world.Initialize();
+		m_window.setVerticalSyncEnabled(true); // Убирает белые вспышки
 	}
 
 	void App::Run()
 	{
+		// ФИКСИРОВАННЫЙ ШАГ ВРЕМЕНИ: скорость не зависит от FPS
+		const sf::Time timePerFrame = sf::seconds(sim::config::TimeStep);
+		sf::Time timeSinceLastUpdate = sf::Time::Zero;
+		sf::Clock clock;
+
 		while (m_window.isOpen())
 		{
 			HandleInput();
-			Update();
-			m_renderer.Render(m_world.Registry(), m_sumTime);
-		}
-	}
 
-	void App::ResetWorld()
-	{
-		m_world.Initialize();
-		m_timeAccumulator = 0.0f;
-		m_sumTime = 0.0f;
-		m_clock.restart();
+			sf::Time elapsedTime = clock.restart();
+
+			// Защита от "спирали смерти" при сворачивании окна
+			if (elapsedTime > sf::seconds(0.25f))
+			{
+				elapsedTime = sf::seconds(0.25f);
+			}
+
+			timeSinceLastUpdate += elapsedTime * m_simulation_speed;
+
+			// Выполняем логику строго фиксированными шагами
+			while (timeSinceLastUpdate >= timePerFrame)
+			{
+				timeSinceLastUpdate -= timePerFrame;
+				m_world.Step();
+				m_sim_time += sim::config::TimeStep;
+			}
+
+			m_renderer.Render(m_world.Registry(), m_sim_time);
+		}
 	}
 
 	void App::HandleInput()
 	{
-		while (const auto event = m_window.pollEvent())
+		sf::Event event;
+		// SFML 2: pollEvent принимает event по ссылке
+		while (m_window.pollEvent(event))
 		{
-			if (event->is<sf::Event::Closed>())
+			if (event.type == sf::Event::Closed)
 			{
 				m_window.close();
-				continue;
 			}
-
-			if (const auto* keyEvent = event->getIf<sf::Event::KeyPressed>())
+			else if (event.type == sf::Event::KeyPressed)
 			{
-				switch (keyEvent->code)
+				if (event.key.code == sf::Keyboard::Space)
+					m_is_paused = !m_is_paused;
+				else if (event.key.code == sf::Keyboard::R)
 				{
-				case sf::Keyboard::Key::Space:
-					m_isPaused = !m_isPaused;
-					break;
-				case sf::Keyboard::Key::R:
-					ResetWorld();
-					break;
-				case sf::Keyboard::Key::N:
-					if (m_isPaused)
-					{
-						m_world.Step();
-						m_sumTime += sim::config::TimeStep;
-					}
-					break;
-				case sf::Keyboard::Key::Equal:
-					m_simulationSpeed = std::min(m_simulationSpeed + m_speedStep, m_maxSpeed);
-					break;
-				case sf::Keyboard::Key::Hyphen:
-					m_simulationSpeed = std::max(m_simulationSpeed - m_speedStep, m_minSpeed);
-					break;
-				case sf::Keyboard::Key::Num1:
-					m_selectedTemplate = 1;
-					break;
-				case sf::Keyboard::Key::Num2:
-					m_selectedTemplate = 2;
-					break;
-				case sf::Keyboard::Key::Num3:
-					m_selectedTemplate = 3;
-					break;
-				default:
-					break;
+					m_world.Initialize();
+					m_sim_time = 0.0f;
 				}
-				continue;
-			}
-
-			if (const auto* mouseEvent = event->getIf<sf::Event::MouseButtonPressed>())
-			{
-				if (mouseEvent->button == sf::Mouse::Button::Left)
+				else if (event.key.code == sf::Keyboard::N && m_is_paused)
 				{
-					const sf::Vector2f worldPos = sf::Vector2f{
-						static_cast<float>(mouseEvent->position.x),
-						static_cast<float>(mouseEvent->position.y) };
+					m_world.Step();
+					m_sim_time += sim::config::TimeStep;
+				}
+				else if (event.key.code == sf::Keyboard::Equal)
+					m_simulation_speed = std::min(m_simulation_speed + 0.5f, 5.0f);
+				else if (event.key.code == sf::Keyboard::Dash)
+					m_simulation_speed = std::max(m_simulation_speed - 0.5f, 0.5f);
+				else if (event.key.code == sf::Keyboard::Num1)
+					m_selected_template = 1;
+				else if (event.key.code == sf::Keyboard::Num2)
+					m_selected_template = 2;
+				else if (event.key.code == sf::Keyboard::Num3)
+					m_selected_template = 3;
+			}
+			else if (event.type == sf::Event::MouseButtonPressed)
+			{
+				if (event.mouseButton.button == sf::Mouse::Left)
+				{
+					const auto screen_pos = sf::Vector2f(
+						static_cast<float>(event.mouseButton.x),
+						static_cast<float>(event.mouseButton.y));
+					const auto world_pos = m_renderer.ScreenToWorld(screen_pos.x, screen_pos.y);
 
-					if (m_selectedTemplate == 1)
-					{
-						sim::templates::CreatePlant(m_world.Registry(), worldPos.x, worldPos.y);
-					}
-					else if (m_selectedTemplate == 2)
-					{
-						sim::templates::CreateHerbivore(m_world.Registry(), worldPos.x, worldPos.y);
-					}
-					else if (m_selectedTemplate == 3)
-					{
-						sim::templates::CreatePredator(m_world.Registry(), worldPos.x, worldPos.y);
-					}
+					if (m_selected_template == 1)
+						sim::templates::CreatePlant(m_world.Registry(), world_pos.x, world_pos.y);
+					else if (m_selected_template == 2)
+						sim::templates::CreateHerbivore(m_world.Registry(), world_pos.x, world_pos.y);
+					else
+						sim::templates::CreatePredator(m_world.Registry(), world_pos.x, world_pos.y);
 
 					m_world.RebuildSpatialGrid();
 				}
 			}
-		}
-	}
-
-	void App::Update()
-	{
-		if (m_isPaused)
-		{
-			m_clock.restart();
-			return;
-		}
-
-		const float frameTime = m_clock.restart().asSeconds();
-		m_timeAccumulator += frameTime * m_simulationSpeed;
-
-		const float dt = sim::config::TimeStep;
-		const float maxAccumulator = dt * m_maxAccumulatorSteps;
-		if (m_timeAccumulator > maxAccumulator)
-		{
-			m_timeAccumulator = maxAccumulator;
-		}
-
-		while (m_timeAccumulator >= dt)
-		{
-			m_world.Step();
-			m_timeAccumulator -= dt;
-			m_sumTime += dt;
 		}
 	}
 
