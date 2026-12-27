@@ -17,7 +17,7 @@ namespace sim::systems
 	{
 		constexpr float twoPi = std::numbers::pi_v<float> *2.0f;
 		constexpr float minDirectionLengthSq = 0.000001f;
-		constexpr float entityBoundaryRadius = 1.0f;
+		constexpr float entityBoundaryRadius = 1.5f;
 	} // namespace
 
 	void UpdateMetabolism(ecs::Registry& registry, float dt)
@@ -212,7 +212,7 @@ namespace sim::systems
 		std::uniform_real_distribution<float> angleDist(0.0f, twoPi);
 
 		registry.Each<Velocity, Movement>([dt, &angleDist](ecs::Entity, Velocity& vel, Movement& move) {
-			if ((vel.vx == 0.0f && vel.vy == 0.0f) || move.wanderTimer <= 0.0f)
+			if (vel.vx == 0.0f && vel.vy == 0.0f)
 			{
 				const float angle = angleDist(config::g_rng);
 				vel.vx = std::cos(angle) * move.maxSpeed;
@@ -234,7 +234,16 @@ namespace sim::systems
 			[dt, &angleDist](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
 				if (vel.vx == 0.0f && vel.vy == 0.0f)
 				{
-					return;
+					if (move.maxSpeed > 0.0f)
+					{
+						const float angle = angleDist(config::g_rng);
+						vel.vx = std::cos(angle) * move.maxSpeed;
+						vel.vy = std::sin(angle) * move.maxSpeed;
+					}
+					else
+					{
+						return;
+					}
 				}
 
 				float nextX = pos.x + vel.vx * dt;
@@ -388,14 +397,35 @@ namespace sim::systems
 					registry.AddComponent<Reproduction>(child, *parentRepro);
 
 					Renderable childRender = *parentRender;
-					if (mutationDist(config::g_rng) < config::MutationProbability)
+					childRender.color = ColorType::Green;
+					childRender.hasMovementIndicator = false;
+
+					bool hasMovement = false;
+
+					if (parentMove && mutationDist(config::g_rng) < config::InheritMovementProbability)
 					{
-						registry.AddComponent<Movement>(child, Movement{ 1.0f, 0.1f, 0.0f });
+						registry.AddComponent<Movement>(child, *parentMove);
+						registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
+						if (parentMeta)
+						{
+							registry.AddComponent<Metabolism>(child, *parentMeta);
+						}
+						hasMovement = true;
+					}
+					else if (mutationDist(config::g_rng) < config::MutationProbability)
+					{
+						registry.AddComponent<Movement>(child, Movement{ 2.0f, 0.1f, 0.0f });
 						registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
 						registry.AddComponent<Metabolism>(child, Metabolism{ 0.5f });
-						childRender.hasMovementIndicator = true;
-						childRender.color = ColorType::Blue;
+						hasMovement = true;
 					}
+
+					if (hasMovement)
+					{
+						childRender.color = ColorType::Blue;
+						childRender.hasMovementIndicator = true;
+					}
+
 					registry.AddComponent<Renderable>(child, childRender);
 				}
 				else

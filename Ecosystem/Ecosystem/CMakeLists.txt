@@ -5,10 +5,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Подключаем подпроекты
 add_subdirectory(ecs)
 add_subdirectory(simulation)
 add_subdirectory(app)
-
-# Подключаем папку с тестами (она находится на уровень выше)
 add_subdirectory(../Tests ${CMAKE_BINARY_DIR}/Tests)

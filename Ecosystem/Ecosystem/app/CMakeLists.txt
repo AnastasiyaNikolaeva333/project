@@ -1,4 +1,4 @@
-find_package(SFML 3 COMPONENTS graphics window system REQUIRED)
+find_package(SFML 3 COMPONENTS Graphics Window System REQUIRED)
 
 add_executable(Ecosystem
     main.cpp
@@ -9,9 +9,11 @@ add_executable(Ecosystem
 target_link_libraries(Ecosystem PRIVATE
     ecs
     simulation
-    sfml-graphics
-    sfml-window
-    sfml-system
+    SFML::Graphics
+    SFML::Window
+    SFML::System
 )
+
+add_dependencies(Ecosystem simulation)
 
 target_compile_features(Ecosystem PRIVATE cxx_std_20)
