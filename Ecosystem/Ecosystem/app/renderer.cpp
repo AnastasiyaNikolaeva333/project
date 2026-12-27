@@ -23,6 +23,8 @@ namespace app
 
 		m_barBg.setFillColor(sf::Color(50, 50, 50));
 		m_barFill.setFillColor(sf::Color::White);
+		m_debugCircle.setFillColor(sf::Color::Transparent);
+		m_debugCircle.setOutlineThickness(1.5f);
 	}
 
 	sf::Vector2f Renderer::WorldToScreen(float worldX, float worldY) const
@@ -35,7 +37,78 @@ namespace app
 		return sf::Vector2f(screenX / m_scaleX, screenY / m_scaleY);
 	}
 
-	void Renderer::Render(const ecs::Registry& registry, float simTime)
+	void Renderer::RenderDebugGrid(float windowW, float windowH)
+	{
+		const float cellW = m_world.SpatialGrid().CellSize() * m_scaleX;
+		const float cellH = m_world.SpatialGrid().CellSize() * m_scaleY;
+		const sf::Color lineColor(75, 75, 75);
+
+		for (float x = 0.0f; x <= windowW + 0.5f; x += cellW)
+		{
+			sf::Vertex line[2] = {
+				sf::Vertex{ sf::Vector2f(x, 0.0f), lineColor },
+				sf::Vertex{ sf::Vector2f(x, windowH), lineColor }
+			};
+			m_window.draw(line, 2, sf::PrimitiveType::Lines);
+		}
+
+		for (float y = 0.0f; y <= windowH + 0.5f; y += cellH)
+		{
+			sf::Vertex line[2] = {
+				sf::Vertex{ sf::Vector2f(0.0f, y), lineColor },
+				sf::Vertex{ sf::Vector2f(windowW, y), lineColor }
+			};
+			m_window.draw(line, 2, sf::PrimitiveType::Lines);
+		}
+	}
+
+	// Отрисовывает отладочные окружности радиусов поверх объектов
+	void Renderer::RenderEntityDebugRadii(
+		const ecs::Registry& registry,
+		ecs::Entity entity,
+		const sf::Vector2f& screenPos,
+		const DebugOverlayFlags& debugFlags)
+	{
+		const float avgScale = (m_scaleX + m_scaleY) * 0.5f;
+
+		if (debugFlags.showDetectionRadius)
+		{
+			if (const auto* diet = registry.FindComponent<sim::Diet>(entity); diet && diet->detectionRadius > 0.0f)
+			{
+				const float r = diet->detectionRadius * avgScale;
+				m_debugCircle.setRadius(r);
+				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
+				m_debugCircle.setOutlineColor(sf::Color(255, 220, 60, 210));
+				m_window.draw(m_debugCircle);
+			}
+		}
+
+		if (debugFlags.showFeedingRadius)
+		{
+			if (const auto* diet = registry.FindComponent<sim::Diet>(entity); diet && diet->feedingRadius > 0.0f)
+			{
+				const float r = diet->feedingRadius * avgScale;
+				m_debugCircle.setRadius(r);
+				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
+				m_debugCircle.setOutlineColor(sf::Color(0, 220, 255, 230));
+				m_window.draw(m_debugCircle);
+			}
+		}
+
+		if (debugFlags.showDangerRadius)
+		{
+			if (const auto* flee = registry.FindComponent<sim::Flee>(entity); flee && flee->dangerRadius > 0.0f)
+			{
+				const float r = flee->dangerRadius * avgScale;
+				m_debugCircle.setRadius(r);
+				m_debugCircle.setPosition(sf::Vector2f(screenPos.x - r, screenPos.y - r));
+				m_debugCircle.setOutlineColor(sf::Color(255, 90, 180, 220));
+				m_window.draw(m_debugCircle);
+			}
+		}
+	}
+
+	void Renderer::Render(const ecs::Registry& registry, float simTime, const DebugOverlayFlags& debugFlags)
 	{
 		m_window.clear(sf::Color(30, 30, 30));
 
@@ -43,9 +116,14 @@ namespace app
 		const float windowW = static_cast<float>(windowSize.x);
 		const float windowH = static_cast<float>(windowSize.y);
 
+		if (debugFlags.showGrid)
+		{
+			RenderDebugGrid(windowW, windowH);
+		}
+
 		registry.Each<sim::Position, sim::Renderable>(
-			[this, &registry, windowW, windowH](ecs::Entity entity, const sim::Position& pos, const sim::Renderable& render) {
-				RenderEntity(registry, entity, pos, render, windowW, windowH);
+			[this, &registry, windowW, windowH, &debugFlags](ecs::Entity entity, const sim::Position& pos, const sim::Renderable& render) {
+				RenderEntity(registry, entity, pos, render, windowW, windowH, debugFlags);
 			});
 
 		PrintStats(registry, simTime);
@@ -58,7 +136,8 @@ namespace app
 		const sim::Position& pos,
 		const sim::Renderable& render,
 		float windowW,
-		float windowH)
+		float windowH,
+		const DebugOverlayFlags& debugFlags)
 	{
 		const auto screenPos = WorldToScreen(pos.x, pos.y);
 		const float size = render.sizePx;
@@ -79,6 +158,9 @@ namespace app
 		}
 
 		DrawEnergyBar(registry, entity, screenPos, size);
+
+		// Рисуем отладочные радиусы поверх фигуры, хвостика и полоски энергии
+		RenderEntityDebugRadii(registry, entity, screenPos, debugFlags);
 	}
 
 	bool Renderer::IsEntityVisible(
@@ -91,16 +173,18 @@ namespace app
 			screenPos.y - halfSize < 0.0f || screenPos.y + halfSize > windowH);
 	}
 
+	// Возвращает цвет SFML для обозначения способностей и ядовитости
 	sf::Color Renderer::GetColor(sim::ColorType colorType) const
 	{
 		switch (colorType)
 		{
-		case sim::ColorType::Green:  return sf::Color::Green;
-		case sim::ColorType::Yellow: return sf::Color::Yellow;
-		case sim::ColorType::Red:    return sf::Color::Red;
-		case sim::ColorType::Blue:   return sf::Color::Blue;
-		case sim::ColorType::Gray:   return sf::Color(128, 128, 128);
-		default:                     return sf::Color::White;
+		case sim::ColorType::Green:   return sf::Color::Green;
+		case sim::ColorType::Yellow:  return sf::Color::Yellow;
+		case sim::ColorType::Red:     return sf::Color::Red;
+		case sim::ColorType::Blue:    return sf::Color::Blue;
+		case sim::ColorType::Magenta: return sf::Color::Magenta;
+		case sim::ColorType::Gray:    return sf::Color(128, 128, 128);
+		default:                      return sf::Color::White;
 		}
 	}
 

@@ -1,5 +1,8 @@
 #pragma once
 
+#include "../ecs/Ecs.h"
+#include <vector>
+
 namespace sim
 {
 
@@ -87,6 +90,7 @@ namespace sim
 		Yellow,
 		Red,
 		Blue,
+		Magenta,
 		Gray
 	};
 
@@ -96,6 +100,36 @@ namespace sim
 		ColorType color = ColorType::Gray;
 		float sizePx = 10.0f;
 		bool hasMovementIndicator = false;
+	};
+
+	// --- Бонус 6: Модификаторы параметров при мутации ---
+	struct TraitModifiers
+	{
+		float speedMultiplier = 1.0f;
+		float photoMultiplier = 1.0f;
+		float maxEnergyMultiplier = 1.0f;
+	};
+
+	// --- Бонус 7: Ядовитость, устойчивость к яду и память об опасной пище ---
+	struct Poisonous
+	{
+		float energyDrainOnEat = 15.0f;
+	};
+
+	struct PoisonResistance
+	{
+		float resistance = 0.5f; // 0.0 — нет защиты, 1.0 — полный иммунитет
+	};
+
+	struct AvoidedFoodEntry
+	{
+		ecs::Entity target = ecs::Entity::Null();
+		float remainingSeconds = 0.0f;
+	};
+
+	struct AvoidedFoodMemory
+	{
+		std::vector<AvoidedFoodEntry> entries;
 	};
 
 } // namespace sim

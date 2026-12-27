@@ -9,12 +9,20 @@
 namespace app
 {
 
+	struct DebugOverlayFlags
+	{
+		bool showGrid = false;
+		bool showDetectionRadius = false;
+		bool showFeedingRadius = false;
+		bool showDangerRadius = false;
+	};
+
 	class Renderer
 	{
 	public:
 		Renderer(sf::RenderWindow& window, const sim::World& world);
 
-		void Render(const ecs::Registry& registry, float simTime);
+		void Render(const ecs::Registry& registry, float simTime, const DebugOverlayFlags& debugFlags = {});
 
 		sf::Vector2f WorldToScreen(float worldX, float worldY) const;
 		sf::Vector2f ScreenToWorld(float screenX, float screenY) const;
@@ -26,13 +34,17 @@ namespace app
 		static constexpr float TailWidthFactor = 0.8f;
 		static constexpr float TrianglePointFactor = 0.7f;
 
+		void RenderDebugGrid(float windowW, float windowH);
+		void RenderEntityDebugRadii(const ecs::Registry& registry, ecs::Entity entity, const sf::Vector2f& screenPos, const DebugOverlayFlags& debugFlags);
+
 		void RenderEntity(
 			const ecs::Registry& registry,
 			ecs::Entity entity,
 			const sim::Position& pos,
 			const sim::Renderable& render,
 			float windowW,
-			float windowH);
+			float windowH,
+			const DebugOverlayFlags& debugFlags);
 
 		bool IsEntityVisible(
 			const sf::Vector2f& screenPos,
@@ -62,6 +74,7 @@ namespace app
 		sf::ConvexShape m_triangle;
 		sf::RectangleShape m_square;
 		sf::CircleShape m_circle;
+		sf::CircleShape m_debugCircle;
 		sf::RectangleShape m_tail;
 		sf::RectangleShape m_barBg;
 		sf::RectangleShape m_barFill;

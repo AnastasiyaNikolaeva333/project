@@ -59,7 +59,7 @@ namespace app
 
 	void App::RenderFrame()
 	{
-		m_renderer.Render(m_world.Registry(), m_simTime);
+		m_renderer.Render(m_world.Registry(), m_simTime, m_debugFlags);
 	}
 
 	void App::ResetWorld()
@@ -129,6 +129,18 @@ namespace app
 			break;
 		case sf::Keyboard::Key::Num3:
 			m_selectedTemplate = 3;
+			break;
+		case sf::Keyboard::Key::F1:
+			m_debugFlags.showGrid = !m_debugFlags.showGrid;
+			break;
+		case sf::Keyboard::Key::F2:
+			m_debugFlags.showDetectionRadius = !m_debugFlags.showDetectionRadius;
+			break;
+		case sf::Keyboard::Key::F3:
+			m_debugFlags.showFeedingRadius = !m_debugFlags.showFeedingRadius;
+			break;
+		case sf::Keyboard::Key::F4:
+			m_debugFlags.showDangerRadius = !m_debugFlags.showDangerRadius;
 			break;
 		default:
 			break;

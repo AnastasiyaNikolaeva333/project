@@ -19,7 +19,100 @@ namespace sim::systems
 		constexpr float minDirectionLengthSq = 0.000001f;
 		constexpr float entityBoundaryRadius = 1.5f;
 
-		// --- Helpers ---
+		struct ReproEvent
+		{
+			ecs::Entity parent;
+			int count;
+			float energyToSplit;
+		};
+
+		// --- Вспомогательные функции расчёта характеристик с учётом модификаторов ---
+
+		float EffectiveSpeed(const ecs::Registry& registry, ecs::Entity entity, const Movement& move)
+		{
+			if (const auto* mods = registry.FindComponent<TraitModifiers>(entity))
+			{
+				return move.maxSpeed * mods->speedMultiplier;
+			}
+			return move.maxSpeed;
+		}
+
+		float EffectivePhotoGain(const ecs::Registry& registry, ecs::Entity entity, const Photosynthesis& photo)
+		{
+			if (const auto* mods = registry.FindComponent<TraitModifiers>(entity))
+			{
+				return photo.gainPerSecond * mods->photoMultiplier;
+			}
+			return photo.gainPerSecond;
+		}
+
+		// --- Вспомогательные функции работы с ядовитостью и памятью избегания ---
+
+		bool IsAvoidedFood(const ecs::Registry& registry, ecs::Entity eater, ecs::Entity candidate)
+		{
+			const auto* mem = registry.FindComponent<AvoidedFoodMemory>(eater);
+			if (!mem)
+			{
+				return false;
+			}
+			for (const auto& entry : mem->entries)
+			{
+				if (entry.target == candidate && entry.remainingSeconds > 0.0f)
+				{
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void RecordAvoidedFood(ecs::Registry& registry, ecs::Entity eater, ecs::Entity target)
+		{
+			auto* mem = registry.FindComponent<AvoidedFoodMemory>(eater);
+			if (!mem)
+			{
+				mem = &registry.AddComponent<AvoidedFoodMemory>(eater, AvoidedFoodMemory{});
+			}
+			for (auto& entry : mem->entries)
+			{
+				if (entry.target == target)
+				{
+					entry.remainingSeconds = config::PoisonMemoryDuration;
+					return;
+				}
+			}
+			mem->entries.push_back(AvoidedFoodEntry{ target, config::PoisonMemoryDuration });
+		}
+
+		void DecayAvoidedFoodMemory(ecs::Registry& registry, float dt)
+		{
+			registry.Each<AvoidedFoodMemory>([dt](ecs::Entity, AvoidedFoodMemory& mem) {
+				for (auto& entry : mem.entries)
+				{
+					entry.remainingSeconds -= dt;
+				}
+				std::erase_if(mem.entries, [](const AvoidedFoodEntry& e) { return e.remainingSeconds <= 0.0f; });
+				});
+		}
+
+		// Применяет эффект яда к потребителю и заносит ядовитую цель в память избегания
+		void ApplyPoisonOnEat(
+			ecs::Registry& registry,
+			ecs::Entity eater,
+			ecs::Entity food,
+			Energy& eaterEnergy,
+			const Poisonous& poison,
+			float dt)
+		{
+			float drain = poison.energyDrainOnEat * dt;
+			if (const auto* resist = registry.FindComponent<PoisonResistance>(eater))
+			{
+				drain *= std::clamp(1.0f - resist->resistance, 0.0f, 1.0f);
+			}
+			eaterEnergy.current = std::max(0.0f, eaterEnergy.current - drain);
+			RecordAvoidedFood(registry, eater, food);
+		}
+
+		// --- Вспомогательные функции проверки целей и управления движением ---
 
 		bool IsThreat(const Diet& candDiet, const FoodSource& myFood)
 		{
@@ -77,12 +170,92 @@ namespace sim::systems
 			}
 		}
 
-		struct ReproEvent
+		// Обрабатывает одно сущностное действие поиска/поедания пищи для выбранной сущности
+		void StepEntityFeeding(
+			ecs::Registry& registry,
+			const SpatialGrid& grid,
+			ecs::Entity entity,
+			const Position& pos,
+			Velocity& vel,
+			Energy& energy,
+			const Diet& diet,
+			const Movement& move,
+			std::vector<ecs::Entity>& candidates,
+			float dt)
 		{
-			ecs::Entity parent;
-			int count;
-			float energyToSplit;
-		};
+			if (diet.type == DietType::None || energy.current >= energy.max)
+			{
+				return;
+			}
+
+			grid.QueryCandidatesInto(pos.x, pos.y, diet.detectionRadius, candidates);
+			const float feedingRadiusSq = diet.feedingRadius * diet.feedingRadius;
+
+			ecs::Entity nearestFood = ecs::Entity::Null();
+			float minDistSq = diet.detectionRadius * diet.detectionRadius;
+
+			for (const ecs::Entity cand : candidates)
+			{
+				if (cand == entity || IsAvoidedFood(registry, entity, cand))
+				{
+					continue;
+				}
+
+				const auto* candPos = registry.FindComponent<Position>(cand);
+				const auto* candEnergy = registry.FindComponent<Energy>(cand);
+				const auto* candFood = registry.FindComponent<FoodSource>(cand);
+				const auto* candDiet = registry.FindComponent<Diet>(cand);
+
+				if (!candPos || !candEnergy || !candFood || candEnergy->current <= 0.0f)
+				{
+					continue;
+				}
+				if (!IsValidFood(diet, *candFood, candDiet))
+				{
+					continue;
+				}
+
+				const float dx = candPos->x - pos.x;
+				const float dy = candPos->y - pos.y;
+				const float distSq = dx * dx + dy * dy;
+
+				if (distSq <= feedingRadiusSq)
+				{
+					const float transfer = std::min({
+						diet.consumptionRate * dt,
+						candEnergy->current,
+						energy.max - energy.current });
+					energy.current += transfer;
+					registry.GetComponent<Energy>(cand).current -= transfer;
+
+					if (const auto* poison = registry.FindComponent<Poisonous>(cand))
+					{
+						ApplyPoisonOnEat(registry, entity, cand, energy, *poison, dt);
+					}
+
+					vel.vx = 0.0f;
+					vel.vy = 0.0f;
+					return;
+				}
+
+				if (distSq < minDistSq)
+				{
+					minDistSq = distSq;
+					nearestFood = cand;
+				}
+			}
+
+			if (nearestFood)
+			{
+				if (const auto* foodPos = registry.FindComponent<Position>(nearestFood))
+				{
+					const float speed = EffectiveSpeed(registry, entity, move);
+					SetVelocityTowards(vel, foodPos->x - pos.x, foodPos->y - pos.y, speed);
+				}
+			}
+		}
+
+		// --- Вспомогательные функции размножения и единых мутаций потомков ---
 
 		void CollectReproEvents(
 			ecs::Registry& registry,
@@ -122,20 +295,106 @@ namespace sim::systems
 				});
 		}
 
+		// Применяет мутации модификаторов параметров для любого потомка
+		void ApplyParamMutations(
+			ecs::Registry& registry,
+			ecs::Entity child,
+			bool hasPhotoOnChild,
+			std::uniform_real_distribution<float>& mutationDist)
+		{
+			TraitModifiers mods{};
+			bool modsChanged = false;
+
+			if (mutationDist(config::g_rng) < config::ParamMutationChance)
+			{
+				mods.speedMultiplier *= config::SpeedBoostFactor;
+				modsChanged = true;
+			}
+			if (hasPhotoOnChild && mutationDist(config::g_rng) < config::ParamMutationChance)
+			{
+				mods.photoMultiplier *= config::PhotoBoostFactor;
+				modsChanged = true;
+			}
+			if (mutationDist(config::g_rng) < config::ParamMutationChance)
+			{
+				mods.maxEnergyMultiplier *= config::MaxEnergyBoostFactor;
+				if (auto* energy = registry.FindComponent<Energy>(child))
+				{
+					energy->max *= config::MaxEnergyBoostFactor;
+				}
+				modsChanged = true;
+			}
+
+			if (modsChanged)
+			{
+				registry.AddComponent<TraitModifiers>(child, mods);
+			}
+		}
+
+		// Единая функция мутаций для любого потомка: мутации не наследуются от родителя,
+		// каждый потомок получает новые мутации независимо и по одинаковым вероятностям.
+		void ApplyUniformChildMutations(
+			ecs::Registry& registry,
+			ecs::Entity child,
+			bool hasPhotoOnChild,
+			Renderable& childRender,
+			std::uniform_real_distribution<float>& mutationDist)
+		{
+			ApplyParamMutations(registry, child, hasPhotoOnChild, mutationDist);
+
+			if (!registry.HasComponent<Movement>(child) &&
+				mutationDist(config::g_rng) < config::MutationProbability)
+			{
+				registry.AddComponent<Movement>(child, Movement{ 2.0f, 0.1f, 0.0f });
+				registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
+				if (!registry.HasComponent<Metabolism>(child))
+				{
+					registry.AddComponent<Metabolism>(child, Metabolism{ 0.5f });
+				}
+				childRender.color = ColorType::Blue;
+				childRender.hasMovementIndicator = true;
+			}
+
+			bool isPoisonous = false;
+			if (!registry.HasComponent<Poisonous>(child) &&
+				mutationDist(config::g_rng) < config::PoisonMutationChance)
+			{
+				registry.AddComponent<Poisonous>(child, Poisonous{ config::PoisonDefaultDrain });
+				isPoisonous = true;
+			}
+
+			if (hasPhotoOnChild &&
+				mutationDist(config::g_rng) < config::LosePhotosynthesisChance)
+			{
+				registry.RemoveComponent<Photosynthesis>(child);
+				hasPhotoOnChild = false;
+				if (!registry.HasComponent<Movement>(child) && !isPoisonous)
+				{
+					childRender.color = ColorType::Gray;
+				}
+			}
+
+			// Ядовитость отмечается пурпурным цветом, чтобы её было видно в симуляции
+			if (isPoisonous)
+			{
+				childRender.color = ColorType::Magenta;
+			}
+		}
+
 		void AddPlantChild(
 			ecs::Registry& registry,
 			ecs::Entity child,
 			const Photosynthesis* parentPhoto,
 			const FoodSource* parentFood,
 			const Reproduction& parentRepro,
-			const Movement* parentMove,
-			const Metabolism* parentMeta,
 			const Renderable& parentRender,
 			std::uniform_real_distribution<float>& mutationDist)
 		{
+			bool hasPhoto = false;
 			if (parentPhoto)
 			{
 				registry.AddComponent<Photosynthesis>(child, *parentPhoto);
+				hasPhoto = true;
 			}
 			if (parentFood)
 			{
@@ -144,35 +403,10 @@ namespace sim::systems
 			registry.AddComponent<Reproduction>(child, parentRepro);
 
 			Renderable childRender = parentRender;
-			childRender.color = ColorType::Green;
+			childRender.color = hasPhoto ? ColorType::Green : ColorType::Gray;
 			childRender.hasMovementIndicator = false;
 
-			bool hasMovement = false;
-
-			if (parentMove && mutationDist(config::g_rng) < config::InheritMovementProbability)
-			{
-				registry.AddComponent<Movement>(child, *parentMove);
-				registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
-				if (parentMeta)
-				{
-					registry.AddComponent<Metabolism>(child, *parentMeta);
-				}
-				hasMovement = true;
-			}
-			else if (mutationDist(config::g_rng) < config::MutationProbability)
-			{
-				registry.AddComponent<Movement>(child, Movement{ 2.0f, 0.1f, 0.0f });
-				registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
-				registry.AddComponent<Metabolism>(child, Metabolism{ 0.5f });
-				hasMovement = true;
-			}
-
-			if (hasMovement)
-			{
-				childRender.color = ColorType::Blue;
-				childRender.hasMovementIndicator = true;
-			}
-
+			ApplyUniformChildMutations(registry, child, hasPhoto, childRender, mutationDist);
 			registry.AddComponent<Renderable>(child, childRender);
 		}
 
@@ -184,8 +418,10 @@ namespace sim::systems
 			const Diet* parentDiet,
 			const FoodSource* parentFood,
 			const Flee* parentFlee,
+			const PoisonResistance* parentResist,
 			const Reproduction& parentRepro,
-			const Renderable& parentRender)
+			const Renderable& parentRender,
+			std::uniform_real_distribution<float>& mutationDist)
 		{
 			registry.AddComponent<Velocity>(child, Velocity{ 0.0f, 0.0f });
 			if (parentMove)
@@ -208,10 +444,20 @@ namespace sim::systems
 			{
 				registry.AddComponent<Flee>(child, *parentFlee);
 			}
+			if (parentResist)
+			{
+				registry.AddComponent<PoisonResistance>(child, *parentResist);
+			}
 			registry.AddComponent<Reproduction>(child, parentRepro);
-			registry.AddComponent<Renderable>(child, parentRender);
+
+			Renderable childRender = parentRender;
+			childRender.hasMovementIndicator = registry.HasComponent<Movement>(child);
+
+			ApplyUniformChildMutations(registry, child, false, childRender, mutationDist);
+			registry.AddComponent<Renderable>(child, childRender);
 		}
 
+		// Создаёт потомка с унаследованными базовыми компонентами, но без наследования мутаций
 		void SpawnChild(
 			ecs::Registry& registry,
 			const Position& parentPos,
@@ -224,6 +470,7 @@ namespace sim::systems
 			const Metabolism* parentMeta,
 			const Diet* parentDiet,
 			const Flee* parentFlee,
+			const PoisonResistance* parentResist,
 			bool isPlant,
 			int childIndex,
 			int totalCount,
@@ -247,12 +494,12 @@ namespace sim::systems
 			if (isPlant)
 			{
 				AddPlantChild(registry, child, parentPhoto, parentFood, parentRepro,
-					parentMove, parentMeta, parentRender, mutationDist);
+					parentRender, mutationDist);
 			}
 			else
 			{
 				AddAnimalChild(registry, child, parentMove, parentMeta, parentDiet,
-					parentFood, parentFlee, parentRepro, parentRender);
+					parentFood, parentFlee, parentResist, parentRepro, parentRender, mutationDist);
 			}
 		}
 
@@ -273,8 +520,9 @@ namespace sim::systems
 
 	void UpdatePhotosynthesis(ecs::Registry& registry, float dt)
 	{
-		registry.Each<Energy, Photosynthesis>([dt](ecs::Entity, Energy& energy, const Photosynthesis& photo) {
-			energy.current = std::min(energy.max, energy.current + photo.gainPerSecond * dt);
+		registry.Each<Energy, Photosynthesis>([&registry, dt](ecs::Entity entity, Energy& energy, const Photosynthesis& photo) {
+			const float gain = EffectivePhotoGain(registry, entity, photo);
+			energy.current = std::min(energy.max, energy.current + gain * dt);
 			});
 	}
 
@@ -339,13 +587,16 @@ namespace sim::systems
 						threatX /= static_cast<float>(threatCount);
 						threatY /= static_cast<float>(threatCount);
 
-						SetVelocityTowards(vel, pos.x - threatX, pos.y - threatY, move.maxSpeed);
+						const float speed = EffectiveSpeed(registry, entity, move);
+						SetVelocityTowards(vel, pos.x - threatX, pos.y - threatY, speed);
 					}
 			});
 	}
 
 	void UpdateFeeding(ecs::Registry& registry, const SpatialGrid& grid, float dt)
 	{
+		DecayAvoidedFoodMemory(registry, dt);
+
 		std::vector<ecs::Entity> candidates;
 
 		registry.Each<Position, Velocity, Energy, Diet, Movement>(
@@ -356,70 +607,7 @@ namespace sim::systems
 				Energy& energy,
 				const Diet& diet,
 				const Movement& move) {
-					if (diet.type == DietType::None || energy.current >= energy.max)
-					{
-						return;
-					}
-
-					grid.QueryCandidatesInto(pos.x, pos.y, diet.detectionRadius, candidates);
-					const float feedingRadiusSq = diet.feedingRadius * diet.feedingRadius;
-
-					ecs::Entity nearestFood = ecs::Entity::Null();
-					float minDistSq = diet.detectionRadius * diet.detectionRadius;
-
-					for (const ecs::Entity cand : candidates)
-					{
-						if (cand == entity)
-						{
-							continue;
-						}
-
-						const auto* candPos = registry.FindComponent<Position>(cand);
-						const auto* candEnergy = registry.FindComponent<Energy>(cand);
-						const auto* candFood = registry.FindComponent<FoodSource>(cand);
-						const auto* candDiet = registry.FindComponent<Diet>(cand);
-
-						if (!candPos || !candEnergy || !candFood || candEnergy->current <= 0.0f)
-						{
-							continue;
-						}
-
-						if (!IsValidFood(diet, *candFood, candDiet))
-						{
-							continue;
-						}
-
-						const float dx = candPos->x - pos.x;
-						const float dy = candPos->y - pos.y;
-						const float distSq = dx * dx + dy * dy;
-
-						if (distSq <= feedingRadiusSq)
-						{
-							const float transfer = std::min({
-								diet.consumptionRate * dt,
-								candEnergy->current,
-								energy.max - energy.current });
-							energy.current += transfer;
-							registry.GetComponent<Energy>(cand).current -= transfer;
-							vel.vx = 0.0f;
-							vel.vy = 0.0f;
-							return;
-						}
-
-						if (distSq < minDistSq)
-						{
-							minDistSq = distSq;
-							nearestFood = cand;
-						}
-					}
-
-					if (nearestFood)
-					{
-						if (const auto* foodPos = registry.FindComponent<Position>(nearestFood))
-						{
-							SetVelocityTowards(vel, foodPos->x - pos.x, foodPos->y - pos.y, move.maxSpeed);
-						}
-					}
+					StepEntityFeeding(registry, grid, entity, pos, vel, energy, diet, move, candidates, dt);
 			});
 	}
 
@@ -427,10 +615,11 @@ namespace sim::systems
 	{
 		std::uniform_real_distribution<float> angleDist(0.0f, twoPi);
 
-		registry.Each<Velocity, Movement>([dt, &angleDist](ecs::Entity, Velocity& vel, Movement& move) {
+		registry.Each<Velocity, Movement>([&registry, dt, &angleDist](ecs::Entity entity, Velocity& vel, Movement& move) {
+			const float speed = EffectiveSpeed(registry, entity, move);
 			if (vel.vx == 0.0f && vel.vy == 0.0f)
 			{
-				SetRandomVelocity(vel, move.maxSpeed, angleDist);
+				SetRandomVelocity(vel, speed, angleDist);
 				move.wanderTimer = config::WanderDuration;
 			}
 			else
@@ -445,12 +634,13 @@ namespace sim::systems
 		std::uniform_real_distribution<float> angleDist(0.0f, twoPi);
 
 		registry.Each<Position, Velocity, Movement, Energy>(
-			[dt, &angleDist](ecs::Entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
+			[&registry, dt, &angleDist](ecs::Entity entity, Position& pos, Velocity& vel, const Movement& move, Energy& energy) {
+				const float speed = EffectiveSpeed(registry, entity, move);
 				if (vel.vx == 0.0f && vel.vy == 0.0f)
 				{
-					if (move.maxSpeed > 0.0f)
+					if (speed > 0.0f)
 					{
-						SetRandomVelocity(vel, move.maxSpeed, angleDist);
+						SetRandomVelocity(vel, speed, angleDist);
 					}
 					else
 					{
@@ -464,7 +654,7 @@ namespace sim::systems
 
 				if (hitWall)
 				{
-					SetRandomVelocity(vel, move.maxSpeed, angleDist);
+					SetRandomVelocity(vel, speed, angleDist);
 				}
 
 				const float dx = next.x - pos.x;
@@ -487,7 +677,6 @@ namespace sim::systems
 		CollectReproEvents(registry, dt, events, plantCount);
 
 		int totalEntities = CountEntities(registry);
-
 		std::uniform_real_distribution<float> mutationDist(0.0f, 1.0f);
 
 		for (const auto& ev : events)
@@ -513,6 +702,7 @@ namespace sim::systems
 			const auto* parentMeta = registry.FindComponent<Metabolism>(ev.parent);
 			const auto* parentDiet = registry.FindComponent<Diet>(ev.parent);
 			const auto* parentFlee = registry.FindComponent<Flee>(ev.parent);
+			const auto* parentResist = registry.FindComponent<PoisonResistance>(ev.parent);
 
 			const float energyPerChild = ev.energyToSplit / static_cast<float>(ev.count);
 			totalEntities += ev.count;
@@ -521,6 +711,7 @@ namespace sim::systems
 			{
 				SpawnChild(registry, *parentPos, *parentEnergy, *parentRepro, *parentRender,
 					parentPhoto, parentFood, parentMove, parentMeta, parentDiet, parentFlee,
+					parentResist,
 					isPlant, i, ev.count, energyPerChild, mutationDist);
 			}
 		}

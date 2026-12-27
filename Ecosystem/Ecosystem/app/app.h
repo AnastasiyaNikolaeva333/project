@@ -35,6 +35,7 @@ namespace app
 		sf::RenderWindow m_window;
 		sim::World m_world;
 		Renderer m_renderer;
+		DebugOverlayFlags m_debugFlags;
 
 		bool m_isPaused = false;
 		float m_simulationSpeed = 1.0f;

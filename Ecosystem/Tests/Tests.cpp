@@ -118,7 +118,7 @@ TEST_CASE("Flee: Entity moves away from threat")
 	sim::systems::UpdateFlee(world.Registry(), world.SpatialGrid(), sim::config::TimeStep);
 
 	const auto& vel = world.Registry().GetComponent<sim::Velocity>(herbivore);
-	REQUIRE(vel.vx > 0.0f); // Должен убегать вправо от хищника
+	REQUIRE(vel.vx > 0.0f);
 }
 
 TEST_CASE("Reproduction and Death: Energy conserved on split, zero energy removes entity")
@@ -142,7 +142,7 @@ TEST_CASE("Reproduction and Death: Energy conserved on split, zero energy remove
 		});
 
 	REQUIRE(count > 1);
-	REQUIRE(totalAfter <= totalBefore + 0.001f); // Энергия не создается из ниоткуда
+	REQUIRE(totalAfter <= totalBefore + 0.001f);
 
 	const auto dying = sim::templates::CreateHerbivore(world.Registry(), 20.0f, 20.0f);
 	world.Registry().GetComponent<sim::Energy>(dying).current = 0.0f;
@@ -165,7 +165,7 @@ TEST_CASE("Mutation: Qualitative change adds new capabilities")
 
 	world.Step();
 
-	REQUIRE_FALSE(world.Registry().HasComponent<sim::Movement>(plant)); // Родитель не меняется
+	REQUIRE_FALSE(world.Registry().HasComponent<sim::Movement>(plant));
 
 	bool foundMutant = false;
 	world.Registry().Each<sim::Position, sim::Movement, sim::Photosynthesis>(
@@ -243,4 +243,52 @@ TEST_CASE("Performance: Measure step time for different population sizes")
 
 	std::cout << "-------------------------------\n\n";
 	REQUIRE(true);
+}
+
+TEST_CASE("Bonus 6: TraitModifiers affect photosynthesis and movement")
+{
+	sim::World world;
+	const auto plant = sim::templates::CreatePlant(world.Registry(), 50.0f, 50.0f);
+	auto& energy = world.Registry().GetComponent<sim::Energy>(plant);
+	energy.current = 10.0f;
+
+	world.Registry().AddComponent<sim::TraitModifiers>(plant, sim::TraitModifiers{
+		.speedMultiplier = 2.0f,
+		.photoMultiplier = 3.0f,
+		.maxEnergyMultiplier = 1.5f
+		});
+
+	sim::systems::UpdatePhotosynthesis(world.Registry(), 1.0f);
+	REQUIRE(energy.current == Approx(16.0f).margin(0.001f));
+}
+
+TEST_CASE("Bonus 7: Poisonous food drains energy, resistance mitigates, and eater remembers")
+{
+	sim::World world;
+	const auto eater = sim::templates::CreateHerbivore(world.Registry(), 10.0f, 10.0f);
+	const auto poisonPlant = sim::templates::CreatePlant(world.Registry(), 10.2f, 10.0f);
+	world.Registry().AddComponent<sim::Poisonous>(poisonPlant, sim::Poisonous{ 50.0f });
+
+	auto& eaterEnergy = world.Registry().GetComponent<sim::Energy>(eater);
+	eaterEnergy.current = 50.0f;
+
+	world.RebuildSpatialGrid();
+	sim::systems::UpdateFeeding(world.Registry(), world.SpatialGrid(), 0.5f);
+
+	REQUIRE(eaterEnergy.current < 50.0f);
+	REQUIRE(world.Registry().HasComponent<sim::AvoidedFoodMemory>(eater));
+
+	const float energyAfterFirstBite = eaterEnergy.current;
+	sim::systems::UpdateFeeding(world.Registry(), world.SpatialGrid(), 0.5f);
+	REQUIRE(eaterEnergy.current == Approx(energyAfterFirstBite).margin(0.001f));
+
+	const auto resistantEater = sim::templates::CreateHerbivore(world.Registry(), 30.0f, 30.0f);
+	const auto poisonPlant2 = sim::templates::CreatePlant(world.Registry(), 30.2f, 30.0f);
+	world.Registry().AddComponent<sim::Poisonous>(poisonPlant2, sim::Poisonous{ 50.0f });
+	world.Registry().AddComponent<sim::PoisonResistance>(resistantEater, sim::PoisonResistance{ 1.0f });
+	world.Registry().GetComponent<sim::Energy>(resistantEater).current = 50.0f;
+
+	world.RebuildSpatialGrid();
+	sim::systems::UpdateFeeding(world.Registry(), world.SpatialGrid(), 0.5f);
+	REQUIRE(world.Registry().GetComponent<sim::Energy>(resistantEater).current > 50.0f);
 }
