@@ -45,102 +45,166 @@ namespace app
 
 		registry.Each<sim::Position, sim::Renderable>(
 			[this, &registry, windowW, windowH](ecs::Entity entity, const sim::Position& pos, const sim::Renderable& render) {
-
-				const auto sp = WorldToScreen(pos.x, pos.y);
-				const float size = render.sizePx;
-				const float halfSize = size * 0.5f;
-
-				if (sp.x - halfSize < 0.0f || sp.x + halfSize > windowW ||
-					sp.y - halfSize < 0.0f || sp.y + halfSize > windowH)
-				{
-					return;
-				}
-
-				sf::Color color = sf::Color::White;
-				switch (render.color)
-				{
-				case sim::ColorType::Green:  color = sf::Color::Green; break;
-				case sim::ColorType::Yellow: color = sf::Color::Yellow; break;
-				case sim::ColorType::Red:    color = sf::Color::Red; break;
-				case sim::ColorType::Blue:   color = sf::Color::Blue; break;
-				case sim::ColorType::Gray:   color = sf::Color(128, 128, 128); break;
-				}
-
-				if (render.shape == sim::ShapeType::Triangle)
-				{
-					m_triangle.setPoint(0, sf::Vector2f(0.0f, -size));
-					m_triangle.setPoint(1, sf::Vector2f(-size * 0.7f, size * 0.7f));
-					m_triangle.setPoint(2, sf::Vector2f(size * 0.7f, size * 0.7f));
-					m_triangle.setPosition(sp);
-					m_triangle.setFillColor(color);
-					m_window.draw(m_triangle);
-				}
-				else if (render.shape == sim::ShapeType::Square)
-				{
-					m_square.setSize(sf::Vector2f(size, size));
-					m_square.setPosition(sf::Vector2f(sp.x - halfSize, sp.y - halfSize));
-					m_square.setFillColor(color);
-					m_window.draw(m_square);
-				}
-				else
-				{
-					m_circle.setRadius(halfSize);
-					m_circle.setPosition(sf::Vector2f(sp.x - halfSize, sp.y - halfSize));
-					m_circle.setFillColor(color);
-					m_window.draw(m_circle);
-				}
-
-				if (render.hasMovementIndicator)
-				{
-					m_tail.setSize(sf::Vector2f(size * TailWidthFactor, TailHeight));
-					m_tail.setPosition(sf::Vector2f(sp.x + halfSize, sp.y - TailHeight * 0.5f));
-					m_tail.setFillColor(color);
-					m_window.draw(m_tail);
-				}
-
-				const auto* energy = registry.FindComponent<sim::Energy>(entity);
-				if (energy && energy->max > 0.0f)
-				{
-					const float fillRatio = std::clamp(energy->current / energy->max, 0.0f, 1.0f);
-					const float barY = sp.y - halfSize - EnergyBarOffsetY;
-					const float barX = sp.x - halfSize;
-
-					m_barBg.setSize(sf::Vector2f(size, EnergyBarHeight));
-					m_barBg.setPosition(sf::Vector2f(barX, barY));
-					m_window.draw(m_barBg);
-
-					m_barFill.setSize(sf::Vector2f(size * fillRatio, EnergyBarHeight));
-					m_barFill.setPosition(sf::Vector2f(barX, barY));
-					m_window.draw(m_barFill);
-				}
+				RenderEntity(registry, entity, pos, render, windowW, windowH);
 			});
 
-		static int lastPrintedSecond = -1;
-		const int currentSecond = static_cast<int>(simTime);
-		if (currentSecond > lastPrintedSecond)
+		PrintStats(registry, simTime);
+		m_window.display();
+	}
+
+	void Renderer::RenderEntity(
+		const ecs::Registry& registry,
+		ecs::Entity entity,
+		const sim::Position& pos,
+		const sim::Renderable& render,
+		float windowW,
+		float windowH)
+	{
+		const auto screenPos = WorldToScreen(pos.x, pos.y);
+		const float size = render.sizePx;
+		const float halfSize = size * 0.5f;
+
+		if (!IsEntityVisible(screenPos, halfSize, windowW, windowH))
 		{
-			lastPrintedSecond = currentSecond;
-			int total = 0, photosyn = 0, herbivores = 0, carnivores = 0, movable = 0;
-
-			registry.Each<sim::Position>([&total](ecs::Entity, const sim::Position&) { total++; });
-			registry.Each<sim::Photosynthesis>([&photosyn](ecs::Entity, const sim::Photosynthesis&) { photosyn++; });
-			registry.Each<sim::Diet>([&herbivores, &carnivores](ecs::Entity, const sim::Diet& diet) {
-				if (diet.type == sim::DietType::Herbivore) herbivores++;
-				if (diet.type == sim::DietType::Carnivore) carnivores++;
-				});
-			registry.Each<sim::Movement>([&movable](ecs::Entity, const sim::Movement&) { movable++; });
-
-			std::cout << std::fixed << std::setprecision(1);
-			std::cout << "[Stats] Time: " << simTime << "s"
-				<< " | Total: " << total
-				<< " | Photosyn: " << photosyn
-				<< " | Herbivores: " << herbivores
-				<< " | Carnivores: " << carnivores
-				<< " | Movable: " << movable
-				<< "\n";
+			return;
 		}
 
-		m_window.display();
+		const sf::Color color = GetColor(render.color);
+
+		DrawShape(screenPos, size, render, color);
+
+		if (render.hasMovementIndicator)
+		{
+			DrawMovementIndicator(screenPos, size, color);
+		}
+
+		DrawEnergyBar(registry, entity, screenPos, size);
+	}
+
+	bool Renderer::IsEntityVisible(
+		const sf::Vector2f& screenPos,
+		float halfSize,
+		float windowW,
+		float windowH) const
+	{
+		return !(screenPos.x - halfSize < 0.0f || screenPos.x + halfSize > windowW ||
+			screenPos.y - halfSize < 0.0f || screenPos.y + halfSize > windowH);
+	}
+
+	sf::Color Renderer::GetColor(sim::ColorType colorType) const
+	{
+		switch (colorType)
+		{
+		case sim::ColorType::Green:  return sf::Color::Green;
+		case sim::ColorType::Yellow: return sf::Color::Yellow;
+		case sim::ColorType::Red:    return sf::Color::Red;
+		case sim::ColorType::Blue:   return sf::Color::Blue;
+		case sim::ColorType::Gray:   return sf::Color(128, 128, 128);
+		default:                     return sf::Color::White;
+		}
+	}
+
+	void Renderer::DrawShape(
+		const sf::Vector2f& screenPos,
+		float size,
+		const sim::Renderable& render,
+		sf::Color color)
+	{
+		const float halfSize = size * 0.5f;
+
+		if (render.shape == sim::ShapeType::Triangle)
+		{
+			m_triangle.setPoint(0, sf::Vector2f(0.0f, -size));
+			m_triangle.setPoint(1, sf::Vector2f(-size * TrianglePointFactor, size * TrianglePointFactor));
+			m_triangle.setPoint(2, sf::Vector2f(size * TrianglePointFactor, size * TrianglePointFactor));
+			m_triangle.setPosition(screenPos);
+			m_triangle.setFillColor(color);
+			m_window.draw(m_triangle);
+		}
+		else if (render.shape == sim::ShapeType::Square)
+		{
+			m_square.setSize(sf::Vector2f(size, size));
+			m_square.setPosition(sf::Vector2f(screenPos.x - halfSize, screenPos.y - halfSize));
+			m_square.setFillColor(color);
+			m_window.draw(m_square);
+		}
+		else
+		{
+			m_circle.setRadius(halfSize);
+			m_circle.setPosition(sf::Vector2f(screenPos.x - halfSize, screenPos.y - halfSize));
+			m_circle.setFillColor(color);
+			m_window.draw(m_circle);
+		}
+	}
+
+	void Renderer::DrawMovementIndicator(
+		const sf::Vector2f& screenPos,
+		float size,
+		sf::Color color)
+	{
+		const float halfSize = size * 0.5f;
+
+		m_tail.setSize(sf::Vector2f(size * TailWidthFactor, TailHeight));
+		m_tail.setPosition(sf::Vector2f(screenPos.x + halfSize, screenPos.y - TailHeight * 0.5f));
+		m_tail.setFillColor(color);
+		m_window.draw(m_tail);
+	}
+
+	void Renderer::DrawEnergyBar(
+		const ecs::Registry& registry,
+		ecs::Entity entity,
+		const sf::Vector2f& screenPos,
+		float size)
+	{
+		const auto* energy = registry.FindComponent<sim::Energy>(entity);
+		if (!energy || energy->max <= 0.0f)
+		{
+			return;
+		}
+
+		const float halfSize = size * 0.5f;
+		const float fillRatio = std::clamp(energy->current / energy->max, 0.0f, 1.0f);
+		const float barY = screenPos.y - halfSize - EnergyBarOffsetY;
+		const float barX = screenPos.x - halfSize;
+
+		m_barBg.setSize(sf::Vector2f(size, EnergyBarHeight));
+		m_barBg.setPosition(sf::Vector2f(barX, barY));
+		m_window.draw(m_barBg);
+
+		m_barFill.setSize(sf::Vector2f(size * fillRatio, EnergyBarHeight));
+		m_barFill.setPosition(sf::Vector2f(barX, barY));
+		m_window.draw(m_barFill);
+	}
+
+	void Renderer::PrintStats(const ecs::Registry& registry, float simTime)
+	{
+		static int lastPrintedSecond = -1;
+		const int currentSecond = static_cast<int>(simTime);
+		if (currentSecond <= lastPrintedSecond)
+		{
+			return;
+		}
+
+		lastPrintedSecond = currentSecond;
+
+		int total = 0, photosyn = 0, herbivores = 0, carnivores = 0, movable = 0;
+
+		registry.Each<sim::Position>([&total](ecs::Entity, const sim::Position&) { total++; });
+		registry.Each<sim::Photosynthesis>([&photosyn](ecs::Entity, const sim::Photosynthesis&) { photosyn++; });
+		registry.Each<sim::Diet>([&herbivores, &carnivores](ecs::Entity, const sim::Diet& diet) {
+			if (diet.type == sim::DietType::Herbivore) herbivores++;
+			if (diet.type == sim::DietType::Carnivore) carnivores++;
+			});
+		registry.Each<sim::Movement>([&movable](ecs::Entity, const sim::Movement&) { movable++; });
+
+		std::cout << std::fixed << std::setprecision(1);
+		std::cout << "[Stats] Time: " << simTime << "s"
+			<< " | Total: " << total
+			<< " | Photosyn: " << photosyn
+			<< " | Herbivores: " << herbivores
+			<< " | Carnivores: " << carnivores
+			<< " | Movable: " << movable
+			<< "\n";
 	}
 
 } // namespace app

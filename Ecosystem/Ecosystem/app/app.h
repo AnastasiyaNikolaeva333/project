@@ -15,6 +15,13 @@ namespace app
 
 	private:
 		void HandleInput();
+		void HandleKeyPress(const sf::Event::KeyPressed& keyEvent);
+		void HandleMousePress(const sf::Event::MouseButtonPressed& mouseEvent);
+		void HandleWindowClosed();
+
+		void UpdateSimulation(float frameTime);
+		void RenderFrame();
+
 		void ResetWorld();
 
 		static constexpr unsigned int WindowWidth = 1000;

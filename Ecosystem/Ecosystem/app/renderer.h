@@ -26,6 +26,34 @@ namespace app
 		static constexpr float TailWidthFactor = 0.8f;
 		static constexpr float TrianglePointFactor = 0.7f;
 
+		void RenderEntity(
+			const ecs::Registry& registry,
+			ecs::Entity entity,
+			const sim::Position& pos,
+			const sim::Renderable& render,
+			float windowW,
+			float windowH);
+
+		bool IsEntityVisible(
+			const sf::Vector2f& screenPos,
+			float halfSize,
+			float windowW,
+			float windowH) const;
+
+		sf::Color GetColor(sim::ColorType colorType) const;
+
+		void DrawShape(const sf::Vector2f& screenPos, float size, const sim::Renderable& render, sf::Color color);
+
+		void DrawMovementIndicator(const sf::Vector2f& screenPos, float size, sf::Color color);
+
+		void DrawEnergyBar(
+			const ecs::Registry& registry,
+			ecs::Entity entity,
+			const sf::Vector2f& screenPos,
+			float size);
+
+		void PrintStats(const ecs::Registry& registry, float simTime);
+
 		sf::RenderWindow& m_window;
 		const sim::World& m_world;
 		float m_scaleX;
